@@ -193,7 +193,7 @@ namespace IAIBrainAI.Network
 
             for (int i = 0; i < readProbes; i++)
             {
-                var probeNeuron = new ProbeNeuron();
+                var probeNeuron = new ProbeNeuron { SquashOutput = true };
                 ReadProbes.Add(probeNeuron);
                 NeuronSet.Add(probeNeuron);
             }

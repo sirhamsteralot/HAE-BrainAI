@@ -10,6 +10,12 @@ namespace IAIBrainAI.Network
     {
         public bool Accumulative = true;
 
+        /// <summary>
+        /// Read probes squash their output through tanh, sharpening mid-range values
+        /// toward 0/1 so classification margins don't stay thin.
+        /// </summary>
+        public bool SquashOutput = false;
+
         public Axon Axon { get; init; } = new();
         public event Action<float>? ActivationCallback;
 
@@ -49,7 +55,10 @@ namespace IAIBrainAI.Network
             ActivationCallback?.Invoke(inputValue);
             // fast leak (0.5) so read outputs commit to a value instead of
             // averaging toward a constant 0.5 plateau
-            OutputValue = Math.Clamp(0.5f * inputValue + 0.5f * OutputValue, -10f, 10f);
+            float blended = 0.5f * inputValue + 0.5f * OutputValue;
+            OutputValue = SquashOutput
+                ? MathF.Tanh(blended)
+                : Math.Clamp(blended, -10f, 10f);
             Activated = true;
         }
 

@@ -197,9 +197,9 @@ namespace IAIBrainAI
             {
                 INeuron copy;
 
-                if (neuron is ProbeNeuron)
+                if (neuron is ProbeNeuron probe)
                 {
-                    copy = new ProbeNeuron();
+                    copy = new ProbeNeuron { SquashOutput = probe.SquashOutput };
                 }
                 else if (neuron is BiasNeuron)
                 {

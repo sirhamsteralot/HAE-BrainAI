@@ -16,7 +16,12 @@ After the network rework below (800 epochs, pop 500, 4 seeds 1007–4007):
 | xor | **4** (4/4 seeds) | |
 | xnor | **4** (4/4 seeds) | needed bias neuron: [0,0]→1 impossible when all inputs are 0 |
 | and / or / nand | **4** | |
-| parity3 | **open** — 6–7/8 at pool 8–16, pop 1000–3000, up to 6000 epochs | one sample keeps a thin margin (e.g. [1,0,1] out 0.80 vs 0) |
+| parity3 | **open** — 7/8 at pool 10–12, pop 1000–2000 | with tanh readout, outputs are sharp; exactly one sample wrong ([1,0,1] → 0.68 vs 0) — pure search difficulty, not representational |
+
+### Readout squash
+- Read probes now squash through `tanh` (`ProbeNeuron.SquashOutput`), sharpening
+  mid-range outputs toward 0/1. Without it, outputs cluster in 0.3–0.8 and margins
+  stay thin. XOR still passes at pool 4 with the squash (no regression).
 
 ### Network rework applied after tier-1 assessment
 - **Per-connection weights** (`Connection` class; `Axon.ConnectedTo` maps id →
