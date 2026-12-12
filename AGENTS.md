@@ -1,0 +1,53 @@
+# AGENTS.md — HAE-BrainAI
+
+## What this project is
+
+An experimental neuroevolution AI in C# (.NET): a custom recurrent "brain" of analog
+neurons (`NeuronPool`) trained by a genetic algorithm (`GeneticTrainer`) instead of
+backpropagation. The current benchmark task is XOR (2 inputs → 1 output).
+
+**Current design goal: do as much as possible with as few neurons as possible.**
+When changing anything, prefer solutions that keep small pools trainable (measured:
+XOR is solved with a 5-neuron pool + 3 probes; 4 neurons cannot represent it).
+
+## Layout
+
+```
+IAIBrainAI/
+├── Program.cs            entry point; CLI args: <poolSize> <epochs> (defaults 10 100)
+├── GeneticTrainer.cs     population GA: fitness, elites, tournament selection, mutation
+└── Network/
+    ├── INeuron.cs        interface: Axon, ActivationFunction, PushValue, Reset
+    ├── Axon.cs           weighted outgoing connections (one weight per axon)
+    ├── NeuronPool.cs     neuron container; Activate/PushNeurons/Reset/MutateConnections
+    ├── ComputeNeuron.cs  processing unit (softplus negatives, linear positives)
+    ├── MemoryNeuron.cs   state unit (stores last input)
+    └── ProbeNeuron.cs    input (activation) / output (read) interface neurons
+```
+
+## Build & run
+
+```bash
+dotnet build IAIBrainAI
+dotnet IAIBrainAI/bin/Debug/net10.0/IAIBrainAI.dll <poolSize> <epochs>
+# or: dotnet run --project IAIBrainAI -- <poolSize> <epochs>
+```
+
+Each epoch prints `best` and `avg` fitness (squared error, lower = better), then the
+final per-sample outputs are printed after training.
+
+## Conventions / invariants (don't break these)
+
+- Signals propagate as `OutputValue * Axon.Weight` — weights must always be applied on push.
+- Weights are clamped to [-5, 5] (`NeuronPool.MinWeight/MaxWeight`).
+- `Reset()` must be called on a pool before each evaluation sample so state never leaks.
+- No self-connections (from == to is skipped).
+- `DeepCopyPool` uses a reference-equality map; never positional indexing.
+- Elites = top 20% of a fitness-sorted generation; offspring via tournament selection (k=3).
+- Stagnation: 25 epochs without best-fitness improvement → mutation rate temporarily boosted.
+- Fixed seed (12311273) in Program.cs for reproducible runs.
+
+## Testing
+
+No test project. Verify by running XOR: a correct solution prints outputs rounding to
+`0, 1, 1, 0` for inputs `[1,1] [1,0] [0,1] [0,0]`. Build must be warning-free.
