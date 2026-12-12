@@ -12,6 +12,8 @@ namespace IAIBrainAI
             int epochs = args.Length > 2 ? int.Parse(args[2]) : 100;
             int runs = args.Length > 3 ? int.Parse(args[3]) : 5;
             int seed = args.Length > 4 ? int.Parse(args[4]) : 12311273;
+            int connections = args.Length > 5 ? int.Parse(args[5]) : 25;
+            int population = args.Length > 6 ? int.Parse(args[6]) : 250;
 
             var task = Tasks.Get(taskName);
 
@@ -22,10 +24,11 @@ namespace IAIBrainAI
             var neuronPool = new NeuronPool();
             neuronPool.InitializeTopology(poolSize);
             neuronPool.AddProbes(task.OutputCount, task.InputCount);
-            neuronPool.RandomConnectionStep(random, 25);
+            neuronPool.RandomConnectionStep(random, connections);
 
             GeneticTrainer genTrain = new GeneticTrainer(neuronPool, seed);
             genTrain.runsToProcess = runs;
+            genTrain.maxPopulationSize = population;
 
             genTrain.TrainLoop(task.Inputs, task.Outputs, epochs);
 

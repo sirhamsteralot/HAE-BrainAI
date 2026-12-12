@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace IAIBrainAI
@@ -25,10 +26,10 @@ namespace IAIBrainAI
         private const int stagnationThreshold = 25;
         private int stagnationEpochs = 0;
 
-        Random random;
+        private readonly int seed;
 
         public GeneticTrainer(NeuronPool initialPool, int? seed = null) {
-            random = seed.HasValue ? new Random(seed.Value) : new Random();
+            this.seed = seed ?? Environment.TickCount;
             population = new List<NeuronPool>();
             population.Add(initialPool);
         }
@@ -88,44 +89,41 @@ namespace IAIBrainAI
         public double Train(List<List<float>> inputs, List<List<float>> outputs)
         {
 
-            Dictionary<int, double> fitnesses= new();
+            int count = population.Count;
+            var fitnesses = new double[count];
 
-            for (int k = 0; k < population.Count; k++)
+            // each pool is evaluated independently — safe to parallelize across the population
+            Parallel.For(0, count, k =>
             {
                 double fitness = 0;
                 NeuronPool testPool = population[k];
 
                 for (int j = 0; j < inputs.Count; j++)
                 {
-                    List<float> testInputs = inputs[j];
-                    List<float> expectedOutputs = outputs[j];
+                    var actualOutput = RunSample(testPool, inputs[j]);
 
-                    var actualOutput = RunSample(testPool, testInputs);
-
-                    for (int i = 0; i < expectedOutputs.Count; i++)
+                    for (int i = 0; i < outputs[j].Count; i++)
                     {
-                        double diff = expectedOutputs[i] - actualOutput[i];
+                        double diff = outputs[j][i] - actualOutput[i];
                         fitness += diff * diff;
                     }
                 }
 
                 fitnesses[k] = fitness;
-            }
+            });
 
-            LastAverageFitness = fitnesses.Values.Average();
-
-            var sortedFitni = fitnesses.OrderBy(x => x.Value);
+            LastAverageFitness = fitnesses.Average();
 
             List<NeuronPool> oldGenerationList = new();
-            foreach (var keyvaluePair in sortedFitni)
+            foreach (int k in Enumerable.Range(0, count).OrderBy(k => fitnesses[k]))
             {
-                oldGenerationList.Add(population[keyvaluePair.Key]);
+                oldGenerationList.Add(population[k]);
             }
 
             population.Clear();
             population.AddRange(GenerateNextGeneration(oldGenerationList));
 
-            return sortedFitni.First().Value;
+            return fitnesses.Min();
         }
 
         // assumes sourcegeneration list is sorted by fitness with the fittest at index 0
@@ -147,26 +145,32 @@ namespace IAIBrainAI
             int eliteCount = nextGeneration.Count;
             int leftToAdd = maxPopulationSize - eliteCount;
 
-            for (int i = 0; i < leftToAdd; i++)
-            {
-                NeuronPool parent = TournamentSelect(sourceGeneration, eliteCount, 3);
-                NeuronPool newPool = DeepCopyPool(parent);
-                newPool.MutateConnections(random, mutationsToMake, weightMutationMultiplier, deleteChance);
+            // deep copy + mutation are independent per offspring — parallelize;
+            // each offspring gets its own deterministic RNG (Random is not thread-safe)
+            var offspring = new NeuronPool[leftToAdd];
 
-                nextGeneration.Add(newPool);
-            }
+            Parallel.For(0, leftToAdd, i =>
+            {
+                var rng = new Random(seed * 31 + i);
+                NeuronPool parent = TournamentSelect(sourceGeneration, eliteCount, 3, rng);
+                NeuronPool newPool = DeepCopyPool(parent);
+                newPool.MutateConnections(rng, mutationsToMake, weightMutationMultiplier, deleteChance);
+                offspring[i] = newPool;
+            });
+
+            nextGeneration.AddRange(offspring);
 
             return nextGeneration;
         }
 
         // sourceGeneration is sorted by fitness ascending, so the lowest index is the fittest
-        private NeuronPool TournamentSelect(List<NeuronPool> sourceGeneration, int eliteCount, int tournamentSize)
+        private NeuronPool TournamentSelect(List<NeuronPool> sourceGeneration, int eliteCount, int tournamentSize, Random rng)
         {
-            int bestIndex = random.Next(eliteCount);
+            int bestIndex = rng.Next(eliteCount);
 
             for (int t = 1; t < tournamentSize; t++)
             {
-                int candidate = random.Next(eliteCount);
+                int candidate = rng.Next(eliteCount);
                 if (candidate < bestIndex)
                     bestIndex = candidate;
             }

@@ -99,6 +99,35 @@ namespace IAIBrainAI.Network
             }
         }
 
+        /// <summary>
+        /// Guarantees a signal path: every activation probe feeds every non-probe neuron,
+        /// every non-probe neuron feeds every read probe. Weights are random and fully
+        /// evolvable — this only ensures inputs can enter and outputs can leave the pool.
+        /// </summary>
+        public void ConnectProbesToPool(Random random)
+        {
+            foreach (var probe in ActivationProbes)
+            {
+                for (int i = 0; i < NeuronSet.Count; i++)
+                {
+                    if (NeuronSet[i] is ProbeNeuron)
+                        continue;
+                    probe.Axon.ConnectTo(i, NeuronSet[i]);
+                    probe.Axon.Weight = (random.NextSingle() * 2f) - 1f;
+                }
+            }
+
+            foreach (var readProbe in ReadProbes)
+            {
+                for (int i = 0; i < NeuronSet.Count; i++)
+                {
+                    if (NeuronSet[i] is ProbeNeuron)
+                        continue;
+                    NeuronSet[i].Axon.ConnectTo(NeuronSet.IndexOf(readProbe), readProbe);
+                }
+            }
+        }
+
         public bool Activate(List<float> activations)
         {
 

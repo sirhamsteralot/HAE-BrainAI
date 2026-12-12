@@ -26,3 +26,15 @@ neurons; every pool also has 1 bias neuron + task probes.
   function needing output 1 on zero input (XNOR, NAND...) was unreachable.
 - **Output clamp ±10** on Compute/Probe/Memory neurons. Avg fitness was ~1e7 —
   recurrent loops with weights ±5 exploded, wasting population slots.
+
+### parity3 (3-input XOR) — still open at end of tier 1
+- Plateaus at a constant-output local optimum (all outputs ≈ 0.503, fitness ≈ 2.0).
+- Bigger population helps: pop 1000 reached 7/8. Full fan-out probe wiring tried and
+  **reverted** — it diluted the signal and broke XOR. More initial connections / more
+  runs did not help.
+
+## Performance
+- Fitness evaluation and offspring generation are now parallelized (`Parallel.For`
+  across the population; per-offspring deterministic RNGs). 24 cores:
+  parity3 pool=12, 1000 epochs went from minutes to ~8.5s.
+- CLI is now `task poolSize epochs runs seed connections population`.
