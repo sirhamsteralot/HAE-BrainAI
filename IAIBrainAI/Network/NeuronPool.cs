@@ -28,6 +28,8 @@ namespace IAIBrainAI.Network
         public void InitializeTopology(int PoolSize)
         {
 
+            NeuronSet.Add(new BiasNeuron());
+
             for (int i = 0; i < PoolSize; i++)
             {
                 if (i < (PoolSize / computeToMemoryRatio))

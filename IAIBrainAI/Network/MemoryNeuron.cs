@@ -27,7 +27,7 @@ namespace IAIBrainAI.Network
 
         public void ActivationFunction(float inputValue)
         {
-            OutputValue = inputValue;
+            OutputValue = Math.Clamp(inputValue, -10f, 10f);
             Activated = true;
         }
 

@@ -25,9 +25,10 @@ namespace IAIBrainAI
         private const int stagnationThreshold = 25;
         private int stagnationEpochs = 0;
 
-        Random random = new Random();
+        Random random;
 
-        public GeneticTrainer(NeuronPool initialPool) {
+        public GeneticTrainer(NeuronPool initialPool, int? seed = null) {
+            random = seed.HasValue ? new Random(seed.Value) : new Random();
             population = new List<NeuronPool>();
             population.Add(initialPool);
         }
@@ -44,6 +45,21 @@ namespace IAIBrainAI
                 Console.WriteLine($"Epoch [{i}]: best {bestOfGeneration:F4} avg {LastAverageFitness:F4}");
                 UpdateStagnation(bestOfGeneration);
             }
+        }
+
+        // Shared by training and final evaluation so both measure identically:
+        // reset state, hold the input active for every push cycle, then read outputs.
+        public List<float> RunSample(NeuronPool pool, List<float> inputs)
+        {
+            pool.Reset();
+
+            for (int i = 0; i < runsToProcess; i++)
+            {
+                pool.Activate(inputs);
+                pool.PushNeurons();
+            }
+
+            return pool.OutputSnapshot();
         }
 
         private void UpdateStagnation(double best)
@@ -84,15 +100,7 @@ namespace IAIBrainAI
                     List<float> testInputs = inputs[j];
                     List<float> expectedOutputs = outputs[j];
 
-                    testPool.Reset();
-
-                    for (int i = 0; i < runsToProcess; i++)
-                    {
-                        testPool.Activate(testInputs);
-                        testPool.PushNeurons();
-                    }
-
-                    var actualOutput = testPool.OutputSnapshot();
+                    var actualOutput = RunSample(testPool, testInputs);
 
                     for (int i = 0; i < expectedOutputs.Count; i++)
                     {
@@ -183,6 +191,10 @@ namespace IAIBrainAI
                 if (neuron is ProbeNeuron)
                 {
                     copy = new ProbeNeuron();
+                }
+                else if (neuron is BiasNeuron)
+                {
+                    copy = new BiasNeuron();
                 }
                 else if (neuron is ComputeNeuron)
                 {

@@ -31,7 +31,7 @@ namespace IAIBrainAI.Network
         public void ActivationFunction(float inputValue)
         {
             ActivationCallback?.Invoke(inputValue);
-            OutputValue = 0.1f * inputValue + 0.9f * OutputValue;
+            OutputValue = Math.Clamp(0.1f * inputValue + 0.9f * OutputValue, -10f, 10f);
             Activated = true;
         }
 

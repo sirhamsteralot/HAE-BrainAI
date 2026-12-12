@@ -38,7 +38,7 @@ namespace IAIBrainAI.Network
                 ? inputValue
                 : epsilon * (MathF.Exp(inputValue / epsilon) - 1);
 
-            OutputValue = 0.1f * computedValue + 0.9f * OutputValue;
+            OutputValue = Math.Clamp(0.1f * computedValue + 0.9f * OutputValue, -10f, 10f);
             Activated = true;
         }
 
