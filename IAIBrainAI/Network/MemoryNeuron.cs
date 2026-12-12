@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -20,16 +20,21 @@ namespace IAIBrainAI.Network
 
             foreach (INeuron neuron in Axon.ConnectedTo.Values)
             {
-                neuron.ActivationFunction(OutputValue);
+                neuron.ActivationFunction(OutputValue * Axon.Weight);
                 Activated = false;
             }
         }
 
         public void ActivationFunction(float inputValue)
         {
-            OutputValue = inputValue * 0.75f + OutputValue * 0.25f;
-            OutputValue = 1;
+            OutputValue = inputValue;
             Activated = true;
+        }
+
+        public void Reset()
+        {
+            OutputValue = 0f;
+            Activated = false;
         }
     }
 }

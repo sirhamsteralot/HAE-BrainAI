@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -14,5 +14,6 @@ namespace IAIBrainAI.Network
 
         public void ActivationFunction(float inputValue);
         public void PushValue();
+        public void Reset();
     }
 }

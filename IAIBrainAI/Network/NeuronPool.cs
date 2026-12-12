@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -8,7 +8,11 @@ namespace IAIBrainAI.Network
 {
     internal class NeuronPool
     {
+
         public int computeToMemoryRatio = 5;
+
+        public const float MinWeight = -5f;
+        public const float MaxWeight = 5f;
 
         public int addedConnectionCounter = 0;
         public int removedConnectionCounter = 0;
@@ -23,6 +27,7 @@ namespace IAIBrainAI.Network
 
         public void InitializeTopology(int PoolSize)
         {
+
             for (int i = 0; i < PoolSize; i++)
             {
                 if (i < (PoolSize / computeToMemoryRatio))
@@ -34,19 +39,23 @@ namespace IAIBrainAI.Network
 
         public void RandomConnectionStep(Random random, int connectionsToMake)
         {
+
             for (int i = 0; i < connectionsToMake; i++)
             {
                 int connectFromIndex = random.Next(NeuronSet.Count);
                 int connectToIndex = random.Next(NeuronSet.Count);
 
-                NeuronSet[connectFromIndex].Axon.ConnectTo(connectToIndex, NeuronSet[connectToIndex]);
+                if (connectFromIndex == connectToIndex)
+                    continue;
 
-                Console.WriteLine($"connecting [{connectFromIndex}] to [{connectToIndex}]");
+                var axon = NeuronSet[connectFromIndex].Axon;
+                axon.ConnectTo(connectToIndex, NeuronSet[connectToIndex]);
+                axon.Weight = (random.NextSingle() * 2f) - 1f;
             }
         }
 
         /// <summary>
-        /// 
+        ///
         /// </summary>
         /// <param name="random"></param>
         /// <param name="connectionsToMutate"> amount of connections to mutate </param>
@@ -54,6 +63,7 @@ namespace IAIBrainAI.Network
         /// <param name="mutateConnectedChance"> value between 0 and 1</param>
         public void MutateConnections(Random random, int connectionsToMutate, float mutationDeviationMultiplier, float mutateConnectedChance)
         {
+
             for (int i = 0; i < connectionsToMutate; i++)
             {
                 MutationCounter++;
@@ -61,9 +71,14 @@ namespace IAIBrainAI.Network
                 int connectFromIndex = random.Next(NeuronSet.Count);
                 var axon = NeuronSet[connectFromIndex].Axon;
 
-                axon.Weight += mutationDeviationMultiplier * ((random.NextSingle() * 2) - 1f);
+                axon.Weight = Math.Clamp(
+                    axon.Weight + mutationDeviationMultiplier * ((random.NextSingle() * 2) - 1f),
+                    MinWeight, MaxWeight);
 
                 int connectToIndex = random.Next(NeuronSet.Count);
+
+                if (connectToIndex == connectFromIndex)
+                    continue;
 
                 if (random.NextSingle() < mutateConnectedChance)
                 {
@@ -76,7 +91,6 @@ namespace IAIBrainAI.Network
                     {
                         removedConnectionCounter++;
                         axon.ConnectedTo.Remove(connectToIndex);
-                        //Console.WriteLine($"Removed connection! [{connectFromIndex}]-[{connectToIndex}]");
                     }
                 }
 
@@ -85,20 +99,21 @@ namespace IAIBrainAI.Network
 
         public bool Activate(List<float> activations)
         {
-            int nettoProbeCount = ActivationProbes.Count - activations.Count;
 
-            for(int i = 0; i < ActivationProbes.Count; i++)
+            int count = Math.Min(ActivationProbes.Count, activations.Count);
+
+            for (int i = 0; i < count; i++)
             {
                 ActivationProbes[i].ActivationFunction(activations[i]);
             }
 
-            if (!DynamicallyAddProbes || nettoProbeCount < 0)
+            if (!DynamicallyAddProbes || activations.Count <= ActivationProbes.Count)
                 return false;
 
-            for (int i = 0; i < nettoProbeCount; i++)
+            for (int i = ActivationProbes.Count; i < activations.Count; i++)
             {
                 var neuron = new ProbeNeuron();
-                neuron.ActivationFunction(activations[ActivationProbes.Count - 1]);
+                neuron.ActivationFunction(activations[i]);
 
                 ActivationProbes.Add(neuron);
                 NeuronSet.Add(neuron);
@@ -115,8 +130,17 @@ namespace IAIBrainAI.Network
             }
         }
 
+        public void Reset()
+        {
+            foreach (var neuron in NeuronSet)
+            {
+                neuron.Reset();
+            }
+        }
+
         public void AddProbes(int readProbes, int writeProbes)
         {
+
             for (int i = 0; i < readProbes; i++)
             {
                 var probeNeuron = new ProbeNeuron();
@@ -134,6 +158,7 @@ namespace IAIBrainAI.Network
 
         public List<float> OutputSnapshot()
         {
+
             List<float> returnList = new();
 
             foreach (var probe in ReadProbes)
