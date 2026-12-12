@@ -1,4 +1,5 @@
-﻿using IAIBrainAI.Network;
+using IAIBrainAI.Network;
+
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -13,42 +14,77 @@ namespace IAIBrainAI
         public int maxPopulationSize = 250;
         public int mutationsToMake = 100;
         public float deleteChance = 0.5f;
-        public float weightMutationMultiplier = 5f;
+        public float weightMutationMultiplier = 1f;
         public int runsToProcess = 5;
+
+        public double LastAverageFitness { get; private set; }
+        public double BestFitnessEver { get; private set; } = double.MaxValue;
+
+        private const int baseMutationsToMake = 100;
+        private const float baseWeightMutationMultiplier = 1f;
+        private const int stagnationThreshold = 25;
+        private int stagnationEpochs = 0;
 
         Random random = new Random();
 
-        public GeneticTrainer(NeuronPool initialPool) { 
+        public GeneticTrainer(NeuronPool initialPool) {
             population = new List<NeuronPool>();
             population.Add(initialPool);
         }
 
         public void TrainLoop(List<List<float>> inputs, List<List<float>> outputs, int epochs)
         {
+
             if (inputs.Count != outputs.Count)
                 throw new Exception("input count does not match output count for training!");
 
             for (int i = 0; i < epochs; i++)
             {
                 double bestOfGeneration = Train(inputs, outputs);
-                Console.WriteLine($"Epoch [{i}]: {bestOfGeneration}");
+                Console.WriteLine($"Epoch [{i}]: best {bestOfGeneration:F4} avg {LastAverageFitness:F4}");
+                UpdateStagnation(bestOfGeneration);
+            }
+        }
+
+        private void UpdateStagnation(double best)
+        {
+            if (best < BestFitnessEver - 1e-9)
+            {
+                BestFitnessEver = best;
+                stagnationEpochs = 0;
+                mutationsToMake = baseMutationsToMake;
+                weightMutationMultiplier = baseWeightMutationMultiplier;
+            }
+            else
+            {
+                stagnationEpochs++;
+
+                if (stagnationEpochs >= stagnationThreshold)
+                {
+                    stagnationEpochs = 0;
+                    mutationsToMake = baseMutationsToMake * 4;
+                    weightMutationMultiplier = baseWeightMutationMultiplier * 3f;
+                    Console.WriteLine("  >> stagnation detected, boosting mutation <<");
+                }
             }
         }
 
         public double Train(List<List<float>> inputs, List<List<float>> outputs)
         {
+
             Dictionary<int, double> fitnesses= new();
 
             for (int k = 0; k < population.Count; k++)
             {
                 double fitness = 0;
                 NeuronPool testPool = population[k];
-                
 
                 for (int j = 0; j < inputs.Count; j++)
                 {
                     List<float> testInputs = inputs[j];
                     List<float> expectedOutputs = outputs[j];
+
+                    testPool.Reset();
 
                     for (int i = 0; i < runsToProcess; i++)
                     {
@@ -60,12 +96,15 @@ namespace IAIBrainAI
 
                     for (int i = 0; i < expectedOutputs.Count; i++)
                     {
-                        fitness += Math.Abs(expectedOutputs[i] - actualOutput[i]);
+                        double diff = expectedOutputs[i] - actualOutput[i];
+                        fitness += diff * diff;
                     }
                 }
 
                 fitnesses[k] = fitness;
             }
+
+            LastAverageFitness = fitnesses.Values.Average();
 
             var sortedFitni = fitnesses.OrderBy(x => x.Value);
 
@@ -84,39 +123,47 @@ namespace IAIBrainAI
         // assumes sourcegeneration list is sorted by fitness with the fittest at index 0
         public List<NeuronPool> GenerateNextGeneration(List<NeuronPool> sourceGeneration)
         {
+
             List<NeuronPool> nextGeneration = new List<NeuronPool> ();
 
-            int carriedOver = Math.Max( maxPopulationSize / 5, 1);
+            if (sourceGeneration.Count == 0)
+                return nextGeneration;
 
-            if (sourceGeneration.Count > carriedOver)
+            int carriedOver = Math.Min(Math.Max(maxPopulationSize / 5, 1), sourceGeneration.Count);
+
+            for (int i = 0; i < carriedOver; i++)
             {
-                for(int i = 0; i < population.Count && i < carriedOver; i++)
-                {
-                    NeuronPool newPool = DeepCopyPool(sourceGeneration[i]);
-                    nextGeneration.Add(newPool);
-                }
-            } else
-            {
-                foreach (var network in sourceGeneration)
-                {
-                    NeuronPool newPool = DeepCopyPool(network);
-                    nextGeneration.Add(newPool);
-                }
+                nextGeneration.Add(DeepCopyPool(sourceGeneration[i]));
             }
 
-            carriedOver = nextGeneration.Count;
-            int leftToAdd = maxPopulationSize - carriedOver;
+            int eliteCount = nextGeneration.Count;
+            int leftToAdd = maxPopulationSize - eliteCount;
 
             for (int i = 0; i < leftToAdd; i++)
             {
-                int randomSelection = random.Next(carriedOver);
-                NeuronPool newPool = DeepCopyPool(sourceGeneration[randomSelection]);
+                NeuronPool parent = TournamentSelect(sourceGeneration, eliteCount, 3);
+                NeuronPool newPool = DeepCopyPool(parent);
                 newPool.MutateConnections(random, mutationsToMake, weightMutationMultiplier, deleteChance);
 
                 nextGeneration.Add(newPool);
             }
 
             return nextGeneration;
+        }
+
+        // sourceGeneration is sorted by fitness ascending, so the lowest index is the fittest
+        private NeuronPool TournamentSelect(List<NeuronPool> sourceGeneration, int eliteCount, int tournamentSize)
+        {
+            int bestIndex = random.Next(eliteCount);
+
+            for (int t = 1; t < tournamentSize; t++)
+            {
+                int candidate = random.Next(eliteCount);
+                if (candidate < bestIndex)
+                    bestIndex = candidate;
+            }
+
+            return sourceGeneration[bestIndex];
         }
 
         public NeuronPool DeepCopyPool(NeuronPool currentPool)
@@ -127,53 +174,51 @@ namespace IAIBrainAI
             newPool.removedConnectionCounter = currentPool.removedConnectionCounter;
             newPool.GenerationCounter = currentPool.GenerationCounter + 1;
 
+            var copyMap = new Dictionary<INeuron, INeuron>(ReferenceEqualityComparer.Instance);
+
             foreach (var neuron in currentPool.NeuronSet)
             {
+                INeuron copy;
+
                 if (neuron is ProbeNeuron)
-                    continue;
-
-                if (neuron is ComputeNeuron)
                 {
-                    ComputeNeuron computeNeuron = new ComputeNeuron();
-                    computeNeuron.Axon.Weight = neuron.Axon.Weight;
-
-                    newPool.NeuronSet.Add(computeNeuron);
+                    copy = new ProbeNeuron();
+                }
+                else if (neuron is ComputeNeuron)
+                {
+                    copy = new ComputeNeuron();
+                }
+                else if (neuron is MemoryNeuron)
+                {
+                    copy = new MemoryNeuron();
+                }
+                else
+                {
                     continue;
                 }
 
-                if (neuron is MemoryNeuron)
+                copy.Axon.Weight = neuron.Axon.Weight;
+                copyMap[neuron] = copy;
+                newPool.NeuronSet.Add(copy);
+            }
+
+            foreach (var probe in currentPool.ReadProbes)
+            {
+                newPool.ReadProbes.Add((ProbeNeuron)copyMap[probe]);
+            }
+
+            foreach (var probe in currentPool.ActivationProbes)
+            {
+                newPool.ActivationProbes.Add((ProbeNeuron)copyMap[probe]);
+            }
+
+            foreach (var neuron in currentPool.NeuronSet)
+            {
+                INeuron copy = copyMap[neuron];
+
+                foreach (var connection in neuron.Axon.ConnectedTo)
                 {
-                    MemoryNeuron memoryNeuron = new MemoryNeuron();
-                    memoryNeuron.Axon.Weight = neuron.Axon.Weight;
-
-                    newPool.NeuronSet.Add(memoryNeuron);
-                    continue;
-                }
-            }
-
-            foreach (var neuron in currentPool.ReadProbes)
-            {
-                ProbeNeuron probeNeuron = new ProbeNeuron();
-
-                probeNeuron.Axon.Weight = neuron.Axon.Weight;
-                newPool.NeuronSet.Add(probeNeuron);
-                newPool.ReadProbes.Add(probeNeuron);
-            }
-
-            foreach (var neuron in currentPool.ActivationProbes)
-            {
-                ProbeNeuron probeNeuron = new ProbeNeuron();
-
-                probeNeuron.Axon.Weight = neuron.Axon.Weight;
-                newPool.NeuronSet.Add(probeNeuron);
-                newPool.ActivationProbes.Add(probeNeuron);
-            }
-
-            for(int i = 0; i <  currentPool.NeuronSet.Count; i++)
-            {
-                foreach (var connectTo in currentPool.NeuronSet[i].Axon.ConnectedTo.Keys)
-                {
-                    newPool.NeuronSet[i].Axon.ConnectTo(connectTo, newPool.NeuronSet[connectTo]);
+                    copy.Axon.ConnectTo(connection.Key, copyMap[connection.Value]);
                 }
             }
 

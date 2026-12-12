@@ -1,62 +1,42 @@
-﻿using IAIBrainAI.Network;
+using IAIBrainAI.Network;
 
 namespace IAIBrainAI
 {
     internal class Program
     {
-        static NeuronPool neuronPool = new NeuronPool();
-
         static void Main(string[] args)
         {
-            Console.WriteLine("IAIBRAINAI INITIALIZING!");
+
+            int poolSize = args.Length > 0 ? int.Parse(args[0]) : 10;
+            int epochs = args.Length > 1 ? int.Parse(args[1]) : 100;
+
+            Console.WriteLine($"IAIBRAINAI INITIALIZING! poolSize={poolSize} epochs={epochs}");
 
             int seed = 12311273;
-            Random random = new Random();
+            Random random = new Random(seed);
 
-            var activationlist = new List<List<float>> 
-            { 
+            var activationlist = new List<List<float>>
+            {
                 new List<float> { 1, 1 },
                 new List<float> { 1, 0 },
                 new List<float> { 0, 1 },
                 new List<float> { 0, 0 },
             };
-            var outputList = new List<List<float>> { 
+            var outputList = new List<List<float>> {
                 new List<float> { 0 },
                 new List<float> { 1 },
                 new List<float> { 1 },
                 new List<float> { 0 },
             };
 
-            neuronPool.InitializeTopology(10);
+            var neuronPool = new NeuronPool();
+            neuronPool.InitializeTopology(poolSize);
             neuronPool.AddProbes(1, 2);
             neuronPool.RandomConnectionStep(random, 25);
 
             GeneticTrainer genTrain = new GeneticTrainer(neuronPool);
 
-            genTrain.TrainLoop(activationlist, outputList, 100);
-
-            //PrintOutputs();
-            //int cycleNr = 0;
-            //neuronPool.Activate(activationlist);
-
-            //while (true)
-            //{
-            //    cycleNr++;
-
-            //    neuronPool.PushNeurons();
-
-            //    if (cycleNr % 10 == 0)
-            //    {
-            //        Console.WriteLine($"Mutating connections {cycleNr} ....");
-            //        neuronPool.MutateConnections(random, 10, 1, 0.2f);
-            //    }
-            //    if (cycleNr % 100 == 0)
-            //    {
-            //        Console.WriteLine($"<===========================[ {cycleNr} ]===========================>");
-            //        PrintOutputs();
-            //        Console.ReadLine();
-            //    }
-            //}
+            genTrain.TrainLoop(activationlist, outputList, epochs);
 
             for (int i = 0; i < activationlist.Count; i++)
             {
@@ -68,6 +48,7 @@ namespace IAIBrainAI
 
                 Console.WriteLine("]");
 
+                genTrain.population[0].Reset();
                 genTrain.population[0].Activate(activationlist[i]);
 
                 for (int j = 0; j < genTrain.runsToProcess; j++)
