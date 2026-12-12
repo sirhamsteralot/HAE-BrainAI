@@ -50,9 +50,48 @@ namespace IAIBrainAI.Network
                 if (connectFromIndex == connectToIndex)
                     continue;
 
-                var axon = NeuronSet[connectFromIndex].Axon;
-                axon.ConnectTo(connectToIndex, NeuronSet[connectToIndex]);
-                axon.Weight = (random.NextSingle() * 2f) - 1f;
+                NeuronSet[connectFromIndex].Axon.ConnectTo(
+                    connectToIndex, NeuronSet[connectToIndex], (random.NextSingle() * 2f) - 1f);
+            }
+
+            EnsureProbeWiring(random);
+        }
+
+        /// <summary>
+        /// Guarantees a sparse signal path: every activation probe gets at least 2
+        /// outgoing and every read probe at least 2 incoming connections (random
+        /// targets, random weights — fully evolvable afterwards).
+        /// </summary>
+        public void EnsureProbeWiring(Random random)
+        {
+            foreach (var probe in ActivationProbes)
+            {
+                int probeIndex = NeuronSet.IndexOf(probe);
+                int guard = 0;
+
+                while (probe.Axon.ConnectedTo.Count < 2 && guard++ < 100)
+                {
+                    int to = random.Next(NeuronSet.Count);
+                    if (to == probeIndex || NeuronSet[to] is ProbeNeuron)
+                        continue;
+                    probe.Axon.ConnectTo(to, NeuronSet[to], (random.NextSingle() * 2f) - 1f);
+                }
+            }
+
+            foreach (var readProbe in ReadProbes)
+            {
+                int readIndex = NeuronSet.IndexOf(readProbe);
+                int incoming = NeuronSet.Count(n => n.Axon.ConnectedTo.ContainsKey(readIndex));
+                int guard = 0;
+
+                while (incoming < 2 && guard++ < 100)
+                {
+                    int from = random.Next(NeuronSet.Count);
+                    if (from == readIndex || NeuronSet[from] is ProbeNeuron)
+                        continue;
+                    NeuronSet[from].Axon.ConnectTo(readIndex, readProbe, (random.NextSingle() * 2f) - 1f);
+                    incoming++;
+                }
             }
         }
 
@@ -73,57 +112,27 @@ namespace IAIBrainAI.Network
                 int connectFromIndex = random.Next(NeuronSet.Count);
                 var axon = NeuronSet[connectFromIndex].Axon;
 
-                axon.Weight = Math.Clamp(
-                    axon.Weight + mutationDeviationMultiplier * ((random.NextSingle() * 2) - 1f),
-                    MinWeight, MaxWeight);
-
                 int connectToIndex = random.Next(NeuronSet.Count);
 
                 if (connectToIndex == connectFromIndex)
                     continue;
 
-                if (random.NextSingle() < mutateConnectedChance)
+                if (axon.ConnectedTo.TryGetValue(connectToIndex, out var conn))
                 {
-                    if (!axon.ConnectedTo.ContainsKey(connectToIndex))
+                    conn.Weight = Math.Clamp(
+                        conn.Weight + mutationDeviationMultiplier * ((random.NextSingle() * 2) - 1f),
+                        MinWeight, MaxWeight);
+
+                    if (random.NextSingle() < mutateConnectedChance)
                     {
-                        addedConnectionCounter++;
-                        axon.ConnectTo(connectToIndex, NeuronSet[connectToIndex]);
-                    }
-                    else
-                    {
-                        removedConnectionCounter++;
                         axon.ConnectedTo.Remove(connectToIndex);
+                        removedConnectionCounter++;
                     }
                 }
-
-            }
-        }
-
-        /// <summary>
-        /// Guarantees a signal path: every activation probe feeds every non-probe neuron,
-        /// every non-probe neuron feeds every read probe. Weights are random and fully
-        /// evolvable — this only ensures inputs can enter and outputs can leave the pool.
-        /// </summary>
-        public void ConnectProbesToPool(Random random)
-        {
-            foreach (var probe in ActivationProbes)
-            {
-                for (int i = 0; i < NeuronSet.Count; i++)
+                else if (random.NextSingle() < mutateConnectedChance)
                 {
-                    if (NeuronSet[i] is ProbeNeuron)
-                        continue;
-                    probe.Axon.ConnectTo(i, NeuronSet[i]);
-                    probe.Axon.Weight = (random.NextSingle() * 2f) - 1f;
-                }
-            }
-
-            foreach (var readProbe in ReadProbes)
-            {
-                for (int i = 0; i < NeuronSet.Count; i++)
-                {
-                    if (NeuronSet[i] is ProbeNeuron)
-                        continue;
-                    NeuronSet[i].Axon.ConnectTo(NeuronSet.IndexOf(readProbe), readProbe);
+                    axon.ConnectTo(connectToIndex, NeuronSet[connectToIndex], (random.NextSingle() * 2f) - 1f);
+                    addedConnectionCounter++;
                 }
             }
         }
@@ -153,11 +162,21 @@ namespace IAIBrainAI.Network
             return true;
         }
 
+        /// <summary>
+        /// Two-phase update: every neuron pushes its committed value to its targets
+        /// (buffered via Accumulate), then every neuron commits its buffered input.
+        /// Exactly one hop per cycle, independent of neuron ordering.
+        /// </summary>
         public void PushNeurons()
         {
             foreach (var neuron in NeuronSet)
             {
                 neuron.PushValue();
+            }
+
+            foreach (var neuron in NeuronSet)
+            {
+                neuron.CommitPending();
             }
         }
 

@@ -4,14 +4,37 @@ Setup: `dotnet IAIBrainAI.dll <task> <poolSize> <epochs> <runs> <seed>`.
 PASS = every output within 0.5 of target after training. Pool size = compute/memory
 neurons; every pool also has 1 bias neuron + task probes.
 
-## Tier 1 — single boolean functions (300 epochs, runs=10, seeds 1007/2007)
+## Tier 1 — single boolean functions
+
+Early runs (300 epochs, pop 250): and/or/nand passed at pool 4; xor at 5;
+xnor seed-dependent; parity3 stuck at a constant-0.503 output (fitness 2.0).
+
+After the network rework below (800 epochs, pop 500, 4 seeds 1007–4007):
 
 | Task | Min pool passing | Notes |
 |---|---|---|
-| and / or / nand | **4** (both seeds) | trivial gates solved at minimum size |
-| xor | **5** (4 passes on 1/2 seeds) | reliable from 5 |
-| xnor | 6–10, seed-dependent | needed bias neuron: [0,0]→1 is impossible when all inputs are 0 |
-| parity3 | FAIL at ≤10 / 300 epochs | needs longer training; see below |
+| xor | **4** (4/4 seeds) | |
+| xnor | **4** (4/4 seeds) | needed bias neuron: [0,0]→1 impossible when all inputs are 0 |
+| and / or / nand | **4** | |
+| parity3 | **open** — 6–7/8 at pool 8–16, pop 1000–3000, up to 6000 epochs | one sample keeps a thin margin (e.g. [1,0,1] out 0.80 vs 0) |
+
+### Network rework applied after tier-1 assessment
+- **Per-connection weights** (`Connection` class; `Axon.ConnectedTo` maps id →
+  Connection). Previously one weight per axon was shared by all targets, so a
+  neuron could not route different signs to different targets — the core limit.
+- **Two-phase push** (`PushValue` buffers via `Accumulate`, `CommitPending` applies):
+  exactly one hop per cycle, independent of neuron list order.
+- **Leak 0.1/0.9 → 0.5/0.5** on compute and probe neurons: outputs commit instead
+  of averaging toward a constant.
+- **`EnsureProbeWiring`**: each activation probe ≥2 outgoing, each read probe ≥2
+  incoming connections at init (sparse; full fan-out was tried and reverted —
+  it diluted the signal).
+- Removed dead `ConnectProbesToPool`.
+
+### Training fixes applied
+- Hybrid fitness: squared error − 0.25 bonus per output within 0.5 of target
+  (escapes the constant-0.5 plateau; fitness can go negative).
+- Stagnation reset now requires >1% improvement, not any epsilon.
 
 ### Training fixes applied this tier
 - Training and final eval now share `GeneticTrainer.RunSample` (previously training

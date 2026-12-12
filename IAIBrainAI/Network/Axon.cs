@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -8,12 +8,11 @@ namespace IAIBrainAI.Network
 {
     internal class Axon
     {
-        public Dictionary<int ,INeuron> ConnectedTo { get; } = new();
-        public float Weight { get; set; }
+        public Dictionary<int, Connection> ConnectedTo { get; } = new();
 
-        public void ConnectTo(int id, INeuron neuron)
+        public void ConnectTo(int id, INeuron neuron, float weight)
         {
-            ConnectedTo.TryAdd(id, neuron);
+            ConnectedTo[id] = new Connection(neuron, weight);
         }
     }
 }

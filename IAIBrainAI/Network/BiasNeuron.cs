@@ -7,9 +7,9 @@ using System.Threading.Tasks;
 namespace IAIBrainAI.Network
 {
     /// <summary>
-    /// Constant-1 source. Always active, always pushes 1 * weight, ignores input
-    /// and Reset. Gives the network an evolvable bias so it can output 1 even when
-    /// all inputs are 0 (e.g. XNOR on [0,0]).
+    /// Constant-1 source. Always active, pushes 1 * connection weight every cycle,
+    /// ignores input and Reset. Gives the network an evolvable bias so it can output 1
+    /// even when all inputs are 0 (e.g. XNOR on [0,0]).
     /// </summary>
     internal class BiasNeuron : INeuron
     {
@@ -18,16 +18,24 @@ namespace IAIBrainAI.Network
         public float OutputValue => 1f;
         public bool Activated => true;
 
-        public void ActivationFunction(float inputValue)
+        public void Accumulate(float value)
         {
         }
 
         public void PushValue()
         {
-            foreach (INeuron neuron in Axon.ConnectedTo.Values)
+            foreach (var conn in Axon.ConnectedTo.Values)
             {
-                neuron.ActivationFunction(OutputValue * Axon.Weight);
+                conn.Target.Accumulate(OutputValue * conn.Weight);
             }
+        }
+
+        public void CommitPending()
+        {
+        }
+
+        public void ActivationFunction(float inputValue)
+        {
         }
 
         public void Reset()

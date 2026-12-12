@@ -65,7 +65,8 @@ namespace IAIBrainAI
 
         private void UpdateStagnation(double best)
         {
-            if (best < BestFitnessEver - 1e-9)
+            // improvement must be meaningful (>1%), not noise, to reset stagnation
+            if (best < BestFitnessEver - Math.Max(1e-9, BestFitnessEver * 0.01))
             {
                 BestFitnessEver = best;
                 stagnationEpochs = 0;
@@ -106,6 +107,10 @@ namespace IAIBrainAI
                     {
                         double diff = outputs[j][i] - actualOutput[i];
                         fitness += diff * diff;
+                        // bonus for a clearly correct output: gives gradient off the
+                        // "constant 0.5" plateau that plain squared error gets stuck on
+                        if (Math.Abs(diff) < 0.5)
+                            fitness -= 0.25;
                     }
                 }
 
@@ -213,7 +218,6 @@ namespace IAIBrainAI
                     continue;
                 }
 
-                copy.Axon.Weight = neuron.Axon.Weight;
                 copyMap[neuron] = copy;
                 newPool.NeuronSet.Add(copy);
             }
@@ -234,7 +238,7 @@ namespace IAIBrainAI
 
                 foreach (var connection in neuron.Axon.ConnectedTo)
                 {
-                    copy.Axon.ConnectTo(connection.Key, copyMap[connection.Value]);
+                    copy.Axon.ConnectTo(connection.Key, copyMap[connection.Value.Target], connection.Value.Weight);
                 }
             }
 

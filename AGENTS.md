@@ -38,9 +38,10 @@ final per-sample outputs are printed after training.
 
 ## Conventions / invariants (don't break these)
 
-- Signals propagate as `OutputValue * Axon.Weight` — weights must always be applied on push.
-- Weights are clamped to [-5, 5] (`NeuronPool.MinWeight/MaxWeight`).
+- Signals propagate as `OutputValue * connection.Weight` — per-connection weights, always applied on push.
+- Connection weights are clamped to [-5, 5] (`NeuronPool.MinWeight/MaxWeight`).
 - `Reset()` must be called on a pool before each evaluation sample so state never leaks.
+- `PushNeurons()` is two-phase: push (buffer) then commit — exactly one hop per cycle.
 - No self-connections (from == to is skipped).
 - `DeepCopyPool` uses a reference-equality map; never positional indexing.
 - Elites = top 20% of a fitness-sorted generation; offspring via tournament selection (k=3).

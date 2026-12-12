@@ -14,10 +14,16 @@ namespace IAIBrainAI.Network
 
         public float OutputValue { get; private set; }
         public bool Activated { get; private set; }
+        private float pending;
 
         public ComputeNeuron()
         {
             Axon = new Axon();
+        }
+
+        public void Accumulate(float value)
+        {
+            pending += value;
         }
 
         public void PushValue()
@@ -25,11 +31,21 @@ namespace IAIBrainAI.Network
             if (!Activated)
                 return;
 
-            foreach (INeuron neuron in Axon.ConnectedTo.Values)
+            foreach (var conn in Axon.ConnectedTo.Values)
             {
-                neuron.ActivationFunction(OutputValue * Axon.Weight);
-                Activated = false;
+                conn.Target.Accumulate(OutputValue * conn.Weight);
             }
+
+            Activated = false;
+        }
+
+        public void CommitPending()
+        {
+            if (pending == 0f)
+                return;
+
+            ActivationFunction(pending);
+            pending = 0f;
         }
 
         public void ActivationFunction(float inputValue)
@@ -38,7 +54,7 @@ namespace IAIBrainAI.Network
                 ? inputValue
                 : epsilon * (MathF.Exp(inputValue / epsilon) - 1);
 
-            OutputValue = Math.Clamp(0.1f * computedValue + 0.9f * OutputValue, -10f, 10f);
+            OutputValue = Math.Clamp(0.5f * computedValue + 0.5f * OutputValue, -10f, 10f);
             Activated = true;
         }
 
@@ -46,6 +62,7 @@ namespace IAIBrainAI.Network
         {
             OutputValue = 0f;
             Activated = false;
+            pending = 0f;
         }
     }
 }
