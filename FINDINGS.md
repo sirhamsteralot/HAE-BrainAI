@@ -243,3 +243,19 @@ Conclusion: the whole curriculum fits in one model for 2 tasks (full PASS). For 
 tasks the stall is the last-added task (patterngen 8–9/12), not forgetting —
 mastered tasks hold 12/12. Remaining levers: per-task epoch scaling, seed sweeps,
 pool growth for later tasks.
+
+## GPU port (ComputeSharp) — benchmark + parity + end-to-end
+
+- Microbenchmark (AMD Radeon RX 5700 XT, 24 CPU cores, pop 500, 12-cycle rollout,
+  per-gen weight upload): kernel-only speedup vs CPU Parallel.For: N=17: 5.3x,
+  N=31: 4.3x, N=100: 10.0x, N=300: 7.9x (ms/gen: CPU 9.5/9.3/42.8/88.2 vs GPU
+  1.8/2.1/4.3/11.1).
+- In-repo GPU eval path (`GpuEval`, CLI arg 15 `useGpu`, default 0): one thread per
+  individual, CSR-packed population, exact two-phase semantics. Parity: `gpu-parity`
+  mode maxDiff 6e-8 over 12 cycles; end-to-end identical bestFitness to CPU at pool
+  12 and 28 (both PASS 12/12). Two kernel bugs found+fixed via parity: bias neuron must
+  stay active/output 1 (connections can target it), and act-flag handling for bias.
+- End-to-end at pool 10-28 the GPU path is a WASH (packing the deep-copied population
+  into CSR every generation dominates; e.g. pool 28, ep 800: CPU 44.6s vs GPU 46.0s).
+  Kernel win only materializes for large pools (N>=100) where packing is relatively
+  cheaper — revisit when models get big. Default stays CPU (useGpu=0).

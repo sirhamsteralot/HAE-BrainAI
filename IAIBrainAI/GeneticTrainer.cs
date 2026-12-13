@@ -27,6 +27,10 @@ namespace IAIBrainAI
         public float replaySampleFraction = 1.0f;
         private int replayGeneration = 0;
 
+        /// <summary>When true and a GPU is available, population evaluation runs on
+        /// the GPU (GpuEval) instead of CPU Parallel.For. Default false.</summary>
+        public bool useGpu = false;
+
         public double LastAverageFitness { get; private set; }
         public double BestFitnessEver { get; private set; } = double.MaxValue;
 
@@ -158,6 +162,32 @@ namespace IAIBrainAI
             int count = population.Count;
             var fitnesses = new double[count];
 
+            if (useGpu && GpuEval.Available)
+            {
+                int maxOut = Math.Max(1, population.Max(p => p.ReadProbes.Count));
+                var traces = GpuEval.EvalSeqBatch(population, stream);
+                var replayTraces = sampled == null
+                    ? null
+                    : sampled.Select(rt => GpuEval.EvalSeqBatch(population, rt.Stream)).ToArray();
+
+                Parallel.For(0, count, k =>
+                {
+                    double fitness = SeqFitnessFromTrace(traces, k, stream.Count, maxOut, expected);
+
+                    if (replayTraces != null)
+                    {
+                        double replaySum = 0;
+                        for (int r = 0; r < replayTraces.Length; r++)
+                            replaySum += SeqFitnessFromTrace(replayTraces[r], k, sampled![r].Cycles, maxOut, sampled[r].Expected);
+                        fitness += replayWeight * (replaySum / replayTraces.Length);
+                    }
+
+                    fitnesses[k] = fitness;
+                });
+
+                return Evolve(fitnesses);
+            }
+
             Parallel.For(0, count, k =>
             {
                 double fitness = SeqFitnessOf(population[k], stream, expected);
@@ -176,6 +206,23 @@ namespace IAIBrainAI
             });
 
             return Evolve(fitnesses);
+        }
+
+        // Same fitness math as SeqFitnessOf, but from a GPU-produced trace slice.
+        public static double SeqFitnessFromTrace(float[] trace, int k, int cycles, int maxOut, List<List<float>> expected)
+        {
+            double fitness = 0;
+            for (int c = 0; c < cycles; c++)
+            {
+                for (int o = 0; o < expected[c].Count; o++)
+                {
+                    double diff = expected[c][o] - trace[(k * cycles + c) * maxOut + o];
+                    fitness += diff * diff;
+                    if (Math.Abs(diff) < 0.5)
+                        fitness -= 0.25;
+                }
+            }
+            return fitness;
         }
 
         // Joint polish: every task contributes equally (mean fitness over all tasks),
@@ -330,6 +377,29 @@ namespace IAIBrainAI
 
             int count = population.Count;
             var fitnesses = new double[count];
+
+            if (useGpu && GpuEval.Available)
+            {
+                int maxOut = Math.Max(1, population.Max(p => p.ReadProbes.Count));
+
+                for (int j = 0; j < inputs.Count; j++)
+                {
+                    var outs = GpuEval.EvalSampleBatch(population, inputs[j], runsToProcess);
+
+                    Parallel.For(0, count, k =>
+                    {
+                        for (int i = 0; i < outputs[j].Count; i++)
+                        {
+                            double diff = outputs[j][i] - outs[k * maxOut + i];
+                            fitnesses[k] += diff * diff;
+                            if (Math.Abs(diff) < 0.5)
+                                fitnesses[k] -= 0.25;
+                        }
+                    });
+                }
+
+                return Evolve(fitnesses);
+            }
 
             // each pool is evaluated independently — safe to parallelize across the population
             Parallel.For(0, count, k =>

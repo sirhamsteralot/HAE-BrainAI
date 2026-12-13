@@ -91,6 +91,16 @@ matches the evaluated network exactly.
   lines. Winners are saved as `best_<task>_seed<N>.net` on PASS (curriculum:
   `best_curriculum_<t1+t2+...>_seed<N>.net`).
 
+## GPU evaluation (`GpuEval.cs`)
+
+Optional batched GPU path (`useGpu=1`): the population is packed into CSR arrays
+(per-neuron type, per-connection weight) and evaluated by one `SeqKernel` thread per
+individual, reproducing the exact two-phase semantics (bias always active and output 1;
+compute = softplus/linear + 0.5 blend + clamp; memory = identity; read probe = tanh).
+Device buffers are reused across generations. Parity with CPU is verified by the
+`gpu-parity` mode (maxDiff < 1e-4). End-to-end it only wins for large pools (kernel 5-10x
+faster, but per-generation packing of the deep-copied population dominates at pool < ~50).
+
 ## Invariants (do not break)
 
 1. Signal = `OutputValue * connection.Weight`, applied on push.

@@ -22,6 +22,7 @@ dotnet IAIBrainAI/bin/Debug/net10.0/IAIBrainAI.dll <task> <poolSize> <epochs> [r
 | `replaySampleFraction` | 1.0 | curriculum mode: per-generation probability of re-scoring each mastered task (stochastic replay); most recent task always included |
 | `learnReplayWeight` | 1.0 | curriculum mode: replay weight during a task's learn phase (first 60% of its epochs); 1.0 = full replay throughout (measured safer than low values) |
 | `polishEpochFraction` | 0.25 | curriculum mode: after the last task, fraction of `epochs` spent in joint polish over ALL tasks (mean fitness) |
+| `useGpu` | 0 | 1 = evaluate the population on the GPU (GpuEval, ComputeSharp); bit-parity with CPU verified (`gpu-parity` mode); only pays off for large pools — default CPU |
 
 Each epoch prints `best` and `avg` fitness (lower = better), then per-sample outputs
 with `OK`/`MISS` against expected, then `RESULT: PASS/FAIL`. On PASS the winning
@@ -49,6 +50,9 @@ network is saved to `best_<task>_seed<N>.net` (text format: `neuron <i> <type>` 
 - **Control (`control:`)**: `cartpole` (4→1, max 500 cycles), `doublependulum`
   (4→1, max 1000 cycles; physics tuned to tau=0.02, torque=25 — the original
   tau=0.05/torque=10 capped survival at ~48)
+
+Special mode: `gpu-parity` compares CPU vs GPU evaluation on the same pool (must be
+within 1e-4). See `../FINDINGS.md` "GPU port" for benchmark numbers.
 
 ## Examples
 

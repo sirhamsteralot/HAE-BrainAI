@@ -26,6 +26,7 @@ controller subpool): see `documentation/vision.md`; phased plan in
     │                     replaySampleFraction = curriculum: per-generation sample prob of each mastered replay task (1.0 = full replay)
     │                     learnReplayWeight = curriculum replay weight during a task's learn phase (1.0 = full; lower measured unsafe)
     │                     polishEpochFraction = curriculum: joint-polish epochs after the last task, as a fraction of epochs
+    │                     useGpu = 1 runs population eval on GPU (GpuEval/ComputeSharp; parity-checked; default 0 = CPU)
     ├── GeneticTrainer.cs population GA: fitness, elites, tournament selection, mutation
     └── Network/
         ├── INeuron.cs        interface: Axon, ActivationFunction, PushValue, Reset

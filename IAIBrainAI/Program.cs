@@ -8,7 +8,7 @@ namespace IAIBrainAI
         static void Main(string[] args)
         {
 
-            // usage: <task|seq:task|control:task|curriculum:t1,t2,...> <poolSize> <epochs> <runs> <seed> <connections> <population> [seedCount] [addNeuronChance] [replaySampleFraction] [learnReplayWeight] [polishEpochFraction]
+            // usage: <task|seq:task|control:task|curriculum:t1,t2,...> <poolSize> <epochs> <runs> <seed> <connections> <population> [seedCount] [addNeuronChance] [replaySampleFraction] [learnReplayWeight] [polishEpochFraction] [epochGrowthPerTask] [lockLambda] [useGpu]
             string taskName = args.Length > 0 ? args[0] : "xor";
             int poolSize = args.Length > 1 ? int.Parse(args[1]) : 10;
             int epochs = args.Length > 2 ? int.Parse(args[2]) : 100;
@@ -23,6 +23,9 @@ namespace IAIBrainAI
             // old ones (indirect interference); full replay from the start is safer
             float learnReplayWeight = args.Length > 10 ? float.Parse(args[10], CultureInfo.InvariantCulture) : 1f;
             float polishEpochFraction = args.Length > 11 ? float.Parse(args[11], CultureInfo.InvariantCulture) : 0.25f;
+            float epochGrowthPerTask = args.Length > 12 ? float.Parse(args[12], CultureInfo.InvariantCulture) : 0f;
+            float lockLambda = args.Length > 13 ? float.Parse(args[13], CultureInfo.InvariantCulture) : 4f;
+            int useGpu = args.Length > 14 ? int.Parse(args[14]) : 0;
 
             int passCount = 0;
 
@@ -30,7 +33,7 @@ namespace IAIBrainAI
             {
                 int runSeed = seed + s;
                 Console.WriteLine($"===== RUN seed={runSeed} ({s + 1}/{seedCount}) =====");
-                if (RunOnce(taskName, poolSize, epochs, runs, runSeed, connections, population, addNeuronChance, replaySampleFraction, learnReplayWeight, polishEpochFraction, out bool pass))
+                if (RunOnce(taskName, poolSize, epochs, runs, runSeed, connections, population, addNeuronChance, replaySampleFraction, learnReplayWeight, polishEpochFraction, epochGrowthPerTask, lockLambda, useGpu, out bool pass))
                     passCount++;
             }
 
@@ -40,11 +43,31 @@ namespace IAIBrainAI
         }
 
         // returns true if the task passed; also writes the winning network on PASS
-        static bool RunOnce(string taskName, int poolSize, int epochs, int runs, int seed, int connections, int population, float addNeuronChance, float replaySampleFraction, float learnReplayWeight, float polishEpochFraction, out bool pass)
+        static bool RunOnce(string taskName, int poolSize, int epochs, int runs, int seed, int connections, int population, float addNeuronChance, float replaySampleFraction, float learnReplayWeight, float polishEpochFraction, float epochGrowthPerTask, float lockLambda, int useGpu, out bool pass)
         {
             bool sequential = taskName.StartsWith("seq:");
             bool control = taskName.StartsWith("control:");
             bool curriculum = taskName.StartsWith("curriculum:");
+
+            if (taskName == "gpu-parity")
+            {
+                // CPU vs GPU batch eval on the same pool — must be bit-identical
+                var rng = new Random(7);
+                var pool = new NeuronPool();
+                pool.InitializeTopology(8);
+                pool.AddProbes(1, 1);
+                pool.RandomConnectionStep(rng, 25);
+                var task = Tasks.GetSeq("detect101");
+                var cpuTrace = new GeneticTrainer(pool, 7).RunSequence(pool, task.Stream);
+                var gpuTrace = GpuEval.EvalSeqBatch(new List<NeuronPool> { pool }, task.Stream);
+                double maxDiff = 0;
+                for (int c = 0; c < task.Cycles; c++)
+                    for (int o = 0; o < 1; o++)
+                        maxDiff = Math.Max(maxDiff, Math.Abs(cpuTrace[c][o] - gpuTrace[c * 1 + o]));
+                Console.WriteLine($"gpu-parity: maxDiff={maxDiff:F9} over {task.Cycles} cycles (expect < 1e-4)");
+                pass = maxDiff < 1e-4;
+                return pass;
+            }
             string bareName = taskName.Contains(':') ? taskName.Substring(taskName.IndexOf(':') + 1) : taskName;
 
             Console.WriteLine($"IAIBRAINAI task={taskName} poolSize={poolSize} epochs={epochs} runs={runs} seed={seed}");
@@ -54,18 +77,22 @@ namespace IAIBrainAI
             var neuronPool = new NeuronPool();
             neuronPool.InitializeTopology(poolSize);
             neuronPool.maxPoolSize = poolSize * 3;
+            neuronPool.importanceLockLambda = lockLambda;
 
             GeneticTrainer genTrain = new GeneticTrainer(neuronPool, seed);
             genTrain.runsToProcess = runs;
             genTrain.maxPopulationSize = population;
             genTrain.addNeuronChance = addNeuronChance;
             genTrain.replaySampleFraction = replaySampleFraction;
+            genTrain.useGpu = useGpu == 1;
+            if (genTrain.useGpu)
+                Console.WriteLine($"GPU eval: {(GpuEval.Available ? GpuEval.DeviceName : "unavailable, falling back to CPU")}");
 
             pass = false;
 
             if (curriculum)
             {
-                pass = RunCurriculum(bareName.Split(','), poolSize, epochs, runs, seed, connections, population, addNeuronChance, replaySampleFraction, learnReplayWeight, polishEpochFraction);
+                pass = RunCurriculum(bareName.Split(','), poolSize, epochs, runs, seed, connections, population, addNeuronChance, replaySampleFraction, learnReplayWeight, polishEpochFraction, epochGrowthPerTask, lockLambda, useGpu);
                 return pass;
             }
 
@@ -189,7 +216,7 @@ namespace IAIBrainAI
         // After each task is mastered, its connections are importance-locked (option A)
         // and the task is replayed in the fitness while later tasks train (option D).
         // At the end every task is re-evaluated on the final network = forgetting metric.
-        static bool RunCurriculum(string[] names, int poolSize, int epochs, int runs, int seed, int connections, int population, float addNeuronChance, float replaySampleFraction, float learnReplayWeight, float polishEpochFraction)
+        static bool RunCurriculum(string[] names, int poolSize, int epochs, int runs, int seed, int connections, int population, float addNeuronChance, float replaySampleFraction, float learnReplayWeight, float polishEpochFraction, float epochGrowthPerTask, float lockLambda, int useGpu)
         {
             var tasks = names.Select(n => Tasks.GetSeq(n.Trim())).ToList();
 
@@ -206,12 +233,16 @@ namespace IAIBrainAI
             var neuronPool = new NeuronPool();
             neuronPool.InitializeTopology(poolSize);
             neuronPool.maxPoolSize = poolSize * 3;
+            neuronPool.importanceLockLambda = lockLambda;
 
             GeneticTrainer genTrain = new GeneticTrainer(neuronPool, seed);
             genTrain.runsToProcess = runs;
             genTrain.maxPopulationSize = population;
             genTrain.addNeuronChance = addNeuronChance;
             genTrain.replaySampleFraction = replaySampleFraction;
+            genTrain.useGpu = useGpu == 1;
+            if (genTrain.useGpu)
+                Console.WriteLine($"GPU eval: {(GpuEval.Available ? GpuEval.DeviceName : "unavailable, falling back to CPU")}");
 
             neuronPool.AddProbes(tasks[0].OutputCount, tasks[0].InputCount);
             neuronPool.RandomConnectionStep(random, connections);
@@ -223,7 +254,10 @@ namespace IAIBrainAI
             for (int ti = 0; ti < tasks.Count; ti++)
             {
                 var task = tasks[ti];
-                Console.WriteLine($"===== curriculum task [{ti}] {task.Name} (replay: {(mastered.Count == 0 ? "none" : string.Join(", ", mastered.Select(m => m.Name)))}) =====");
+                // later tasks get more epochs — they are trained under accumulated
+                // replay pressure and are the usual stall point
+                int taskEpochs = (int)(epochs * (1.0 + epochGrowthPerTask * ti));
+                Console.WriteLine($"===== curriculum task [{ti}] {task.Name} (epochs {taskEpochs}, replay: {(mastered.Count == 0 ? "none" : string.Join(", ", mastered.Select(m => m.Name)))}) =====");
 
                 double solvedTask = -0.25 * task.Cycles * task.OutputCount + 0.001;
                 double solvedReplayMean = mastered.Count > 0
@@ -231,18 +265,16 @@ namespace IAIBrainAI
                     : 0;
                 var replay = mastered.Count > 0 ? mastered : null;
 
-                // Phase A — learn the new task with low replay weight (undiluted signal)
-                int learnEpochs = (int)(epochs * learnEpochFraction);
-                int consolidateEpochs = epochs - learnEpochs;
-
                 if (replay == null)
                 {
                     // first task: no replay yet, plain training for the full epochs
-                    genTrain.TrainSeqLoop(task.Stream, task.Expected, epochs, f => f <= solvedTask, null, 1.0);
+                    genTrain.TrainSeqLoop(task.Stream, task.Expected, taskEpochs, f => f <= solvedTask, null, 1.0);
                 }
                 else
                 {
                     // Phase A — learn the new task with low replay weight (undiluted signal)
+                    int learnEpochs = (int)(taskEpochs * learnEpochFraction);
+                    int consolidateEpochs = taskEpochs - learnEpochs;
                     Console.WriteLine($"--- phase A: learn ({learnEpochs} epochs, replayWeight {learnReplayWeight}) ---");
                     genTrain.TrainSeqLoop(task.Stream, task.Expected, learnEpochs,
                         f => f <= solvedTask + learnReplayWeight * solvedReplayMean, replay, learnReplayWeight);
@@ -271,7 +303,7 @@ namespace IAIBrainAI
                     }
                     else
                     {
-                        Console.WriteLine($"task '{task.Name}' not solved within {epochs} epochs — no locking applied");
+                        Console.WriteLine($"task '{task.Name}' not solved within {taskEpochs} epochs — no locking applied");
                     }
                 }
 
