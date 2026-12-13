@@ -87,14 +87,15 @@ namespace IAIBrainAI
             return trace;
         }
 
-        public void TrainSeqLoop(List<List<float>> stream, List<List<float>> expected, int epochs, Func<double, bool>? isSolved = null)
+        public void TrainSeqLoop(List<List<float>> stream, List<List<float>> expected, int epochs, Func<double, bool>? isSolved = null,
+            List<SeqTaskDef>? replayTasks = null, double replayWeight = 1.0)
         {
             if (stream.Count != expected.Count)
                 throw new Exception("stream/expected cycle count mismatch!");
 
             for (int i = 0; i < epochs; i++)
             {
-                double bestOfGeneration = TrainSeq(stream, expected);
+                double bestOfGeneration = TrainSeq(stream, expected, replayTasks, replayWeight);
                 Console.WriteLine($"Epoch [{i}]: best {bestOfGeneration:F4} avg {LastAverageFitness:F4}");
                 UpdateStagnation(bestOfGeneration);
 
@@ -106,31 +107,92 @@ namespace IAIBrainAI
             }
         }
 
-        public double TrainSeq(List<List<float>> stream, List<List<float>> expected)
+        // Fitness of one pool on one sequential task (squared error + per-output bonus).
+        // Shared by training and importance measurement so both score identically.
+        public double SeqFitnessOf(NeuronPool pool, List<List<float>> stream, List<List<float>> expected)
+        {
+            double fitness = 0;
+            var trace = RunSequence(pool, stream);
+
+            for (int c = 0; c < trace.Count; c++)
+            {
+                for (int o = 0; o < expected[c].Count; o++)
+                {
+                    double diff = expected[c][o] - trace[c][o];
+                    fitness += diff * diff;
+                    if (Math.Abs(diff) < 0.5)
+                        fitness -= 0.25;
+                }
+            }
+
+            return fitness;
+        }
+
+        // replayTasks: mastered earlier tasks re-scored every generation (option D —
+        // replay/forgetting penalty) so learning the current task cannot silently
+        // erase them.
+        public double TrainSeq(List<List<float>> stream, List<List<float>> expected,
+            List<SeqTaskDef>? replayTasks = null, double replayWeight = 1.0)
         {
             int count = population.Count;
             var fitnesses = new double[count];
 
             Parallel.For(0, count, k =>
             {
-                double fitness = 0;
-                var trace = RunSequence(population[k], stream);
+                double fitness = SeqFitnessOf(population[k], stream, expected);
 
-                for (int c = 0; c < trace.Count; c++)
+                if (replayTasks != null)
                 {
-                    for (int o = 0; o < expected[c].Count; o++)
-                    {
-                        double diff = expected[c][o] - trace[c][o];
-                        fitness += diff * diff;
-                        if (Math.Abs(diff) < 0.5)
-                            fitness -= 0.25;
-                    }
+                    foreach (var rt in replayTasks)
+                        fitness += replayWeight * SeqFitnessOf(population[k], rt.Stream, rt.Expected);
                 }
 
                 fitnesses[k] = fitness;
             });
 
             return Evolve(fitnesses);
+        }
+
+        /// <summary>
+        /// Ablation importance (option A): for every connection, zero its weight,
+        /// re-evaluate the mastered task, and record the fitness increase. Keyed by
+        /// (fromIndex, toIndex); neuron indices are stable across DeepCopyPool.
+        /// </summary>
+        public Dictionary<(int from, int to), float> MeasureConnectionImportance(NeuronPool pool, List<List<float>> stream, List<List<float>> expected)
+        {
+            var map = new Dictionary<(int, int), float>();
+            double baseline = SeqFitnessOf(pool, stream, expected);
+
+            for (int i = 0; i < pool.NeuronSet.Count; i++)
+            {
+                foreach (var kv in pool.NeuronSet[i].Axon.ConnectedTo.ToList())
+                {
+                    float original = kv.Value.Weight;
+                    kv.Value.Weight = 0f;
+                    double ablated = SeqFitnessOf(pool, stream, expected);
+                    kv.Value.Weight = original;
+
+                    float importance = (float)Math.Max(0.0, ablated - baseline);
+                    if (importance > 0f)
+                        map[(i, kv.Key)] = importance;
+                }
+            }
+
+            return map;
+        }
+
+        /// <summary>Applies an importance map (measured on the best pool) to a pool's
+        /// matching connections; connections not in the map stay unlocked (0).</summary>
+        public void ApplyImportanceMap(NeuronPool pool, Dictionary<(int from, int to), float> map)
+        {
+            for (int i = 0; i < pool.NeuronSet.Count; i++)
+            {
+                foreach (var kv in pool.NeuronSet[i].Axon.ConnectedTo)
+                {
+                    if (map.TryGetValue((i, kv.Key), out float imp))
+                        kv.Value.Importance = imp;
+                }
+            }
         }
 
         // Control/rollout tasks: fitness is a score to MAXIMIZE (e.g. survival time),
@@ -349,6 +411,7 @@ namespace IAIBrainAI
                 foreach (var connection in neuron.Axon.ConnectedTo)
                 {
                     copy.Axon.ConnectTo(connection.Key, copyMap[connection.Value.Target], connection.Value.Weight);
+                    copy.Axon.ConnectedTo[connection.Key].Importance = connection.Value.Importance;
                 }
             }
 
