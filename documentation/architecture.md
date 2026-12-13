@@ -70,9 +70,17 @@ matches the evaluated network exactly.
   weights in [-1, 1]), then `EnsureProbeWiring` guarantees every activation probe ≥2
   outgoing and every read probe ≥2 incoming connections to non-probe neurons
   (sparse on purpose — full fan-out diluted the signal and was reverted).
-- `MutateConnections(random, count, deviationMultiplier, deleteChance)` per
-  mutation: either perturb an existing weight by `±deviationMultiplier` (clamped)
-  or, with probability `deleteChance`, add/remove the connection.
+- `MutateConnections(random, count, deviationMultiplier, deleteChance, addNeuronChance)`
+  per mutation: either perturb an existing weight by `±deviationMultiplier`
+  (clamped), add/remove the connection with probability `deleteChance`, or — with
+  probability `addNeuronChance` — grow a neuron via `AddNeuronBySplitting`.
+- **Dynamic growth** (`AddNeuronBySplitting`, NEAT-style add-node): split a random
+  *unlocked* connection through a fresh compute neuron (from→new weight 1,
+  new→to keeps the old weight; direct connection removed). Locked connections
+  (Importance > 0) are never split, so growth cannot bypass the importance lock.
+  The pool is capped at `maxPoolSize` (3× `poolSize`). Gotcha: `ComputeNeuron` is a
+  struct — box the new neuron exactly once via `INeuron`, or `DeepCopyPool`'s
+  reference-equality map breaks.
 
 ## Copying and saving
 

@@ -18,6 +18,7 @@ dotnet IAIBrainAI/bin/Debug/net10.0/IAIBrainAI.dll <task> <poolSize> <epochs> [r
 | `connections` | 25 | initial random connections |
 | `population` | 250 | GA population size |
 | `seedCount` | 1 | >1 runs that many consecutive seeds and prints `SWEEP RESULT: x/y PASS` |
+| `addNeuronChance` | 0 | per-mutation probability of growing a new neuron (NEAT-style split); pool capped at 3× `poolSize` |
 
 Each epoch prints `best` and `avg` fitness (lower = better), then per-sample outputs
 with `OK`/`MISS` against expected, then `RESULT: PASS/FAIL`. On PASS the winning

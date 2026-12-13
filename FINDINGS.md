@@ -178,3 +178,25 @@ Pattern: **mastered tasks are reliably protected** (locking + replay, any order)
 bottleneck is always the newest task under accumulated replay pressure. Next knobs:
 decay `replayWeight` with task age, bigger pool/pop for later tasks, lock-threshold
 tuning, and stiffness variant (option B) instead of a hard gate.
+
+## Phase 1 extension — dynamic neuron growth (9th CLI arg `addNeuronChance`)
+
+`NeuronPool.AddNeuronBySplitting`: NEAT-style add-node — split a random unlocked
+connection through a fresh compute neuron (from→new = 1, new→to = old weight). Locked
+connections (Importance > 0) are never split, so growth cannot bypass the lock. Pool
+capped at `maxPoolSize = 3 × poolSize`. Note: `ComputeNeuron` is a struct — the new
+neuron must be boxed once via `INeuron` or `DeepCopyPool`'s reference-equality map
+breaks (KeyNotFoundException).
+
+| Curriculum (growth 0.02, cap 3×) | Fixed-pool baseline | With growth |
+|---|---|---|
+| delay2→detect101, seed 1007 | pool 10: 23/24 | pool 8→24: 21/24 |
+| delay2→detect101, seed 3007 | pool 10: **24/24 PASS** | pool 8→24: 23/24 |
+| delay2→detect101→patterngen, seed 1007 | pool 12: 29/36 | pool 10→30: **32/36** |
+| delay4→detect1010, seed 1007 | pool 12: 38/48 | pool 10→30: 38/48 (delay4 locked, held 24/24) |
+| updown→srlatch, seeds 1007/2007 | pool 14: 12–14/24 | pool 10→30: 12–15/24 |
+
+Reading: growth works mechanically (pools reach the cap, locks hold — mastered tasks
+still never forgotten; xor still PASS with growth on) but does **not** clearly beat
+fixed pools here — capacity is not the bottleneck, optimization under replay
+pressure is. Keep `addNeuronChance` as an opt-in knob (default 0).

@@ -20,8 +20,9 @@ controller subpool): see `documentation/vision.md`; phased plan in
 ├── FINDINGS.md           full tier-by-tier benchmark log
 ├── TASKS.md              benchmark ladder definition (tiers 1-7)
 └── IAIBrainAI/
-    ├── Program.cs        entry point; CLI args: <task> <poolSize> <epochs> <runs> <seed> <connections> <population> [seedCount]
+    ├── Program.cs        entry point; CLI args: <task> <poolSize> <epochs> <runs> <seed> <connections> <population> [seedCount] [addNeuronChance]
     │                     task = name, seq:name (temporal), control:name (cartpole, doublependulum), curriculum:t1,t2,... (continual)
+    │                     addNeuronChance = per-mutation chance to grow a neuron (NEAT-style split, cap 3x poolSize; 0 = off)
     ├── GeneticTrainer.cs population GA: fitness, elites, tournament selection, mutation
     └── Network/
         ├── INeuron.cs        interface: Axon, ActivationFunction, PushValue, Reset
@@ -59,6 +60,9 @@ final per-sample outputs are printed after training.
   mastered task); `MutateConnections` scales that connection's deviation/removal by
   `1/(1 + importanceLockLambda * Importance)` (lambda = 4). `DeepCopyPool` and `Save`
   carry it (`conn <from> <to> <weight> <importance>`).
+- Dynamic growth (`AddNeuronBySplitting`) never splits a locked connection and never
+  exceeds `maxPoolSize`. `ComputeNeuron` is a struct: box new neurons once via `INeuron`
+  before adding to `NeuronSet`/connections (DeepCopyPool maps by reference).
 - Elites = top 20% of a fitness-sorted generation; offspring via tournament selection (k=3).
 - Stagnation: 25 epochs without best-fitness improvement → mutation rate temporarily boosted.
 - Fixed seed (12311273) in Program.cs for reproducible runs.
