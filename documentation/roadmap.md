@@ -23,8 +23,11 @@ Goal: train `seq:delay2` to PASS, switch (explicit task switch), train
 `seq:detect101`, then re-evaluate delay2 — forgetting metric = delay2 cycles still
 within 0.5 of expected. **Result: PASS** — `curriculum:delay2,detect101` at pool 10,
 ep 6000, pop 500: seed 3007 full PASS 24/24; seeds 1007/2007 near-miss (one task 12/12,
-other 11/12). Forgetting is rare (≤1 cycle) thanks to locking + replay. Details in
-`../FINDINGS.md`.
+other 11/12). Forgetting is rare (≤1 cycle) thanks to locking + replay. Extended matrix (3–4 task curricula,
+24-cycle tasks, 2→2 machines, reversed order) in `../FINDINGS.md`: mastered tasks
+are reliably protected in any order; the newest task under accumulated replay is the
+bottleneck. Next knobs: replayWeight decay with task age, stiffness variant (B),
+bigger pools for later tasks.
 
 1. **Curriculum runner**: train task A → PASS, switch, train task B, re-eval both
    (new mode, e.g. `curriculum:delay2,detect101`).

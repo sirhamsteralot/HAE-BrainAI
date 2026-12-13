@@ -159,3 +159,22 @@ Reading: locking + replay demonstrably protect a mastered task (delay2 held 12/1
 Bottleneck is detect101 under replay pressure, not forgetting — more compute/seeds
 should close it. Note: the lock decision uses the PASS rule (all cycles within 0.5),
 not the stricter early-stopping threshold.
+
+## Phase 1 extended — curriculum matrix (longer / more complex tasks)
+
+New longer seq tasks: `delay4` (1→1, 24 cycles), `detect1010` (1→1, 24 cycles),
+`countmod8` (1→3, 24 cycles), `copy12` (2→1, 25 cycles).
+
+| Curriculum | Settings | Result |
+|---|---|---|
+| `delay2→detect101→patterngen` | pool 12, ep 5000, pop 500 | 29–32/36 over seeds 1007/2007/3007; delay2 always 12/12 when locked; last task weakest (patterngen 7–8/12) |
+| `delay4→detect1010` (24 cyc) | pool 12, ep 8000, pop 500 | 38/48 both seeds; solo delay4 23/24 and detect1010 23/24, but delay4 not solved inside the curriculum → no lock, detect1010 16–17/24 |
+| `detect101→delay2` (reversed) | pool 10, ep 6000, pop 500, seed 1007 | 23/24 — protection is order-independent |
+| `updown→srlatch` (2→2) | pool 14, ep 6000, pop 500 | 12–14/24; srlatch collapses under replay (1–3/12) |
+| `delay2→detect101→patterngen→tflipflop` | pool 16, ep 5000, pop 500, seed 1007 | 35/48; first two tasks held 12/12 and 11/12 |
+| `seq:countmod8` solo | pool 16, ep 6000, pop 1000 | 9/24 — hard even solo (countmod4 was already open at 11/12) |
+
+Pattern: **mastered tasks are reliably protected** (locking + replay, any order); the
+bottleneck is always the newest task under accumulated replay pressure. Next knobs:
+decay `replayWeight` with task age, bigger pool/pop for later tasks, lock-threshold
+tuning, and stiffness variant (option B) instead of a hard gate.

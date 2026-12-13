@@ -38,7 +38,10 @@ network is saved to `best_<task>_seed<N>.net` (text format: `neuron <i> <type>` 
 - **Boolean (2→1)**: `xor`, `xnor`, `and`, `or`, `nand`; also `parity3`, `parity4`
 - **Combinational**: `halfadder`, `fulladder`, `mul2bit`, `comparator`
 - **Sequential (`seq:`)**: `delay2`, `detect101`, `patterngen`, `tflipflop`,
-  `countmod4`, `updown`, `srlatch`, `copy` (NARX copy, 17 cycles)
+  `countmod4`, `updown`, `srlatch`, `copy` (NARX copy, 17 cycles); longer variants:
+  `delay4` (24 cyc), `detect1010` (24 cyc), `countmod8` (1→3, 24 cyc), `copy12`
+  (2→1, 25 cyc). Curriculum tasks must share input/output counts, e.g.
+  `curriculum:delay2,detect101,patterngen` (1→1) or `curriculum:updown,srlatch` (2→2)
 - **Control (`control:`)**: `cartpole` (4→1, max 500 cycles), `doublependulum`
   (4→1, max 1000 cycles; physics tuned to tau=0.02, torque=25 — the original
   tau=0.05/torque=10 capped survival at ~48)
