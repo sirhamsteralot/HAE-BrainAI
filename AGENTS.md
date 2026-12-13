@@ -20,9 +20,10 @@ controller subpool): see `documentation/vision.md`; phased plan in
 ├── FINDINGS.md           full tier-by-tier benchmark log
 ├── TASKS.md              benchmark ladder definition (tiers 1-7)
 └── IAIBrainAI/
-    ├── Program.cs        entry point; CLI args: <task> <poolSize> <epochs> <runs> <seed> <connections> <population> [seedCount] [addNeuronChance]
+    ├── Program.cs        entry point; CLI args: <task> <poolSize> <epochs> <runs> <seed> <connections> <population> [seedCount] [addNeuronChance] [replaySampleFraction]
     │                     task = name, seq:name (temporal), control:name (cartpole, doublependulum), curriculum:t1,t2,... (continual)
     │                     addNeuronChance = per-mutation chance to grow a neuron (NEAT-style split, cap 3x poolSize; 0 = off)
+    │                     replaySampleFraction = curriculum: per-generation sample prob of each mastered replay task (1.0 = full replay)
     ├── GeneticTrainer.cs population GA: fitness, elites, tournament selection, mutation
     └── Network/
         ├── INeuron.cs        interface: Axon, ActivationFunction, PushValue, Reset

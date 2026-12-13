@@ -60,7 +60,11 @@ mechanisms protect mastered tasks while later ones train (options A+D from
   `1/(1 + importanceLockLambda·Importance)` (lambda = 4). Only solved tasks get locked.
 - **D — replay penalty**: `TrainSeq`/`TrainSeqLoop` accept `replayTasks` +
   `replayWeight` (1.0); mastered tasks are re-scored every generation via
-  `SeqFitnessOf` and added to the fitness.
+  `SeqFitnessOf` and added to the fitness. With `replaySampleFraction < 1.0`
+  (10th CLI arg) this becomes **stochastic replay**: each generation samples a random
+  subset of mastered tasks (deterministic per seed+generation; most recent always
+  included) — cheaper on later tasks, but weakens the indirect-interference
+  protection (measured: at 0.3 a locked task decayed to 6/12).
 
 After the last task, every task is re-evaluated on the final network — the forgetting
 metric. Full PASS saves `best_curriculum_..._seed<N>.net` (Save format carries the

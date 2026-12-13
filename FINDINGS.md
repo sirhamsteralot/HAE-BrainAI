@@ -200,3 +200,23 @@ Reading: growth works mechanically (pools reach the cap, locks hold — mastered
 still never forgotten; xor still PASS with growth on) but does **not** clearly beat
 fixed pools here — capacity is not the bottleneck, optimization under replay
 pressure is. Keep `addNeuronChance` as an opt-in knob (default 0).
+
+## Phase 1 extension — stochastic replay (10th CLI arg `replaySampleFraction`)
+
+Per generation, each mastered replay task is re-scored with probability
+`replaySampleFraction` (deterministic per seed+generation; the most recent mastered
+task is always included). Default 1.0 = full replay (previous behavior).
+
+| Curriculum | Full replay f=1.0 | Stochastic f=0.5 | f=0.3 |
+|---|---|---|---|
+| delay2→detect101→patterngen, seeds 1007/2007/3007 | 29/30/32 of 36 | 28/30/29 of 36 | — |
+| updown→srlatch, seed 1007 | 14/24 | 14/24 | — |
+| delay4→detect1010, seed 1007 | 38/48 | 38/48 | — |
+| 4-task, seed 1007 | 35/48 | 31/48 (delay2 dropped to 9/12 despite lock) | — |
+| 4-task, seed 2007 | — | — | 31/48, **delay2 6/12 — real forgetting** |
+
+Reading: at f=0.5 results are on par with full replay (with ~half the replay compute
+on later tasks), but the safety margin shrinks — at f=0.3 a locked task still decayed
+(6/12), because replay is the only layer that catches *indirect* interference through
+unlocked/new connections. Conclusion: keep f=1.0 for safety; stochastic replay is a
+compute-saving knob, not a forgetting fix.
