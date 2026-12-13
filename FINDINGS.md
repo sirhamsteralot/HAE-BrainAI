@@ -133,3 +133,10 @@ extracted from Train/TrainSeq).
   across the population; per-offspring deterministic RNGs). 24 cores:
   parity3 pool=12, 1000 epochs went from minutes to ~8.5s.
 - CLI is now `task poolSize epochs runs seed connections population`.
+
+## Improvements after tier 7
+- Built-in multi-seed sweep: 8th CLI arg `seedCount` runs N seeds in-process and
+  prints `SWEEP RESULT: x/y PASS` (verified: xor pool 6 -> 3/3 PASS).
+- Winning networks are saved on PASS (`best_<task>_seed<N>.net`, text format:
+  `neuron <i> <type>` / `conn <from> <to> <weight>`).
+- Early stopping on solved (see tier 7 section).

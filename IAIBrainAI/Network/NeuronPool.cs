@@ -206,6 +206,37 @@ namespace IAIBrainAI.Network
             }
         }
 
+        /// <summary>
+        /// Saves topology and weights as text: one line per neuron
+        /// ("neuron &lt;index&gt; &lt;type&gt;"), one per connection
+        /// ("conn &lt;from&gt; &lt;to&gt; &lt;weight&gt;").
+        /// </summary>
+        public void Save(string path)
+        {
+            var lines = new List<string>();
+
+            for (int i = 0; i < NeuronSet.Count; i++)
+            {
+                string type = NeuronSet[i] switch
+                {
+                    BiasNeuron => "bias",
+                    MemoryNeuron => "memory",
+                    ComputeNeuron => "compute",
+                    _ when ReadProbes.Contains((ProbeNeuron)NeuronSet[i]) => "read",
+                    _ => "write",
+                };
+                lines.Add($"neuron {i} {type}");
+            }
+
+            for (int i = 0; i < NeuronSet.Count; i++)
+            {
+                foreach (var kv in NeuronSet[i].Axon.ConnectedTo)
+                    lines.Add($"conn {i} {kv.Key} {kv.Value.Weight:F6}");
+            }
+
+            File.WriteAllLines(path, lines);
+        }
+
         public List<float> OutputSnapshot()
         {
 

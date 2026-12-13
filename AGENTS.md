@@ -14,7 +14,8 @@ XOR is solved with a 5-neuron pool + 3 probes; 4 neurons cannot represent it).
 
 ```
 IAIBrainAI/
-├── Program.cs            entry point; CLI args: <poolSize> <epochs> (defaults 10 100)
+├── Program.cs            entry point; CLI args: <task> <poolSize> <epochs> <runs> <seed> <connections> <population> [seedCount]
+│                         task = name, seq:name (temporal), control:name (cartpole, doublependulum)
 ├── GeneticTrainer.cs     population GA: fitness, elites, tournament selection, mutation
 └── Network/
     ├── INeuron.cs        interface: Axon, ActivationFunction, PushValue, Reset
@@ -29,8 +30,10 @@ IAIBrainAI/
 
 ```bash
 dotnet build IAIBrainAI
-dotnet IAIBrainAI/bin/Debug/net10.0/IAIBrainAI.dll <poolSize> <epochs>
-# or: dotnet run --project IAIBrainAI -- <poolSize> <epochs>
+dotnet IAIBrainAI/bin/Debug/net10.0/IAIBrainAI.dll <task> <poolSize> <epochs> [runs] [seed] [connections] [population] [seedCount]
+# or: dotnet run --project IAIBrainAI -- <task> <poolSize> <epochs>
+# seedCount>1 runs that many seeds and prints "SWEEP RESULT: x/y PASS";
+# winning networks are saved to best_<task>_seed<N>.net on PASS
 ```
 
 Each epoch prints `best` and `avg` fitness (squared error, lower = better), then the
