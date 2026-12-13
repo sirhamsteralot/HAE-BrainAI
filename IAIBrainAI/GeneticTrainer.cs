@@ -162,16 +162,50 @@ namespace IAIBrainAI
             {
                 double fitness = SeqFitnessOf(population[k], stream, expected);
 
-                if (sampled != null)
+                if (sampled != null && sampled.Count > 0)
                 {
+                    // normalized replay: mean over sampled mastered tasks, so adding
+                    // more replay tasks does not rescale the whole fitness landscape
+                    double replaySum = 0;
                     foreach (var rt in sampled)
-                        fitness += replayWeight * SeqFitnessOf(population[k], rt.Stream, rt.Expected);
+                        replaySum += SeqFitnessOf(population[k], rt.Stream, rt.Expected);
+                    fitness += replayWeight * (replaySum / sampled.Count);
                 }
 
                 fitnesses[k] = fitness;
             });
 
             return Evolve(fitnesses);
+        }
+
+        // Joint polish: every task contributes equally (mean fitness over all tasks),
+        // letting one network settle into a solution that satisfies the whole
+        // curriculum at once.
+        public void TrainJointLoop(List<SeqTaskDef> tasks, int epochs, Func<double, bool>? isSolved = null)
+        {
+            for (int i = 0; i < epochs; i++)
+            {
+                int count = population.Count;
+                var fitnesses = new double[count];
+
+                Parallel.For(0, count, k =>
+                {
+                    double sum = 0;
+                    foreach (var t in tasks)
+                        sum += SeqFitnessOf(population[k], t.Stream, t.Expected);
+                    fitnesses[k] = sum / tasks.Count;
+                });
+
+                double bestOfGeneration = Evolve(fitnesses);
+                Console.WriteLine($"Epoch [{i}]: best {bestOfGeneration:F4} avg {LastAverageFitness:F4}");
+                UpdateStagnation(bestOfGeneration);
+
+                if (isSolved != null && isSolved(bestOfGeneration))
+                {
+                    Console.WriteLine($"SOLVED at epoch {i} (best {bestOfGeneration:F4})");
+                    break;
+                }
+            }
         }
 
         /// <summary>

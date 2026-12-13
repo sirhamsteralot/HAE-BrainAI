@@ -8,7 +8,7 @@ namespace IAIBrainAI
         static void Main(string[] args)
         {
 
-            // usage: <task|seq:task|control:task|curriculum:t1,t2,...> <poolSize> <epochs> <runs> <seed> <connections> <population> [seedCount] [addNeuronChance] [replaySampleFraction]
+            // usage: <task|seq:task|control:task|curriculum:t1,t2,...> <poolSize> <epochs> <runs> <seed> <connections> <population> [seedCount] [addNeuronChance] [replaySampleFraction] [learnReplayWeight] [polishEpochFraction]
             string taskName = args.Length > 0 ? args[0] : "xor";
             int poolSize = args.Length > 1 ? int.Parse(args[1]) : 10;
             int epochs = args.Length > 2 ? int.Parse(args[2]) : 100;
@@ -19,6 +19,10 @@ namespace IAIBrainAI
             int seedCount = args.Length > 7 ? int.Parse(args[7]) : 1;
             float addNeuronChance = args.Length > 8 ? float.Parse(args[8], CultureInfo.InvariantCulture) : 0f;
             float replaySampleFraction = args.Length > 9 ? float.Parse(args[9], CultureInfo.InvariantCulture) : 1f;
+            // default 1.0: measured that a low-replay "learn phase" lets new tasks damage
+            // old ones (indirect interference); full replay from the start is safer
+            float learnReplayWeight = args.Length > 10 ? float.Parse(args[10], CultureInfo.InvariantCulture) : 1f;
+            float polishEpochFraction = args.Length > 11 ? float.Parse(args[11], CultureInfo.InvariantCulture) : 0.25f;
 
             int passCount = 0;
 
@@ -26,7 +30,7 @@ namespace IAIBrainAI
             {
                 int runSeed = seed + s;
                 Console.WriteLine($"===== RUN seed={runSeed} ({s + 1}/{seedCount}) =====");
-                if (RunOnce(taskName, poolSize, epochs, runs, runSeed, connections, population, addNeuronChance, replaySampleFraction, out bool pass))
+                if (RunOnce(taskName, poolSize, epochs, runs, runSeed, connections, population, addNeuronChance, replaySampleFraction, learnReplayWeight, polishEpochFraction, out bool pass))
                     passCount++;
             }
 
@@ -36,7 +40,7 @@ namespace IAIBrainAI
         }
 
         // returns true if the task passed; also writes the winning network on PASS
-        static bool RunOnce(string taskName, int poolSize, int epochs, int runs, int seed, int connections, int population, float addNeuronChance, float replaySampleFraction, out bool pass)
+        static bool RunOnce(string taskName, int poolSize, int epochs, int runs, int seed, int connections, int population, float addNeuronChance, float replaySampleFraction, float learnReplayWeight, float polishEpochFraction, out bool pass)
         {
             bool sequential = taskName.StartsWith("seq:");
             bool control = taskName.StartsWith("control:");
@@ -61,7 +65,7 @@ namespace IAIBrainAI
 
             if (curriculum)
             {
-                pass = RunCurriculum(bareName.Split(','), poolSize, epochs, runs, seed, connections, population, addNeuronChance, replaySampleFraction);
+                pass = RunCurriculum(bareName.Split(','), poolSize, epochs, runs, seed, connections, population, addNeuronChance, replaySampleFraction, learnReplayWeight, polishEpochFraction);
                 return pass;
             }
 
@@ -185,7 +189,7 @@ namespace IAIBrainAI
         // After each task is mastered, its connections are importance-locked (option A)
         // and the task is replayed in the fitness while later tasks train (option D).
         // At the end every task is re-evaluated on the final network = forgetting metric.
-        static bool RunCurriculum(string[] names, int poolSize, int epochs, int runs, int seed, int connections, int population, float addNeuronChance, float replaySampleFraction)
+        static bool RunCurriculum(string[] names, int poolSize, int epochs, int runs, int seed, int connections, int population, float addNeuronChance, float replaySampleFraction, float learnReplayWeight, float polishEpochFraction)
         {
             var tasks = names.Select(n => Tasks.GetSeq(n.Trim())).ToList();
 
@@ -212,20 +216,42 @@ namespace IAIBrainAI
             neuronPool.AddProbes(tasks[0].OutputCount, tasks[0].InputCount);
             neuronPool.RandomConnectionStep(random, connections);
 
-            const double replayWeight = 1.0;
             var mastered = new List<SeqTaskDef>();
+
+            const double learnEpochFraction = 0.6; // first 60% of a task's epochs = learn phase
 
             for (int ti = 0; ti < tasks.Count; ti++)
             {
                 var task = tasks[ti];
                 Console.WriteLine($"===== curriculum task [{ti}] {task.Name} (replay: {(mastered.Count == 0 ? "none" : string.Join(", ", mastered.Select(m => m.Name)))}) =====");
 
-                double solvedFitness = -0.25 * task.Cycles * task.OutputCount + 0.001;
-                foreach (var m in mastered)
-                    solvedFitness += replayWeight * (-0.25 * m.Cycles * m.OutputCount + 0.001);
+                double solvedTask = -0.25 * task.Cycles * task.OutputCount + 0.001;
+                double solvedReplayMean = mastered.Count > 0
+                    ? mastered.Average(m => -0.25 * m.Cycles * m.OutputCount + 0.001)
+                    : 0;
+                var replay = mastered.Count > 0 ? mastered : null;
 
-                genTrain.TrainSeqLoop(task.Stream, task.Expected, epochs, f => f <= solvedFitness,
-                    mastered.Count > 0 ? mastered : null, replayWeight);
+                // Phase A — learn the new task with low replay weight (undiluted signal)
+                int learnEpochs = (int)(epochs * learnEpochFraction);
+                int consolidateEpochs = epochs - learnEpochs;
+
+                if (replay == null)
+                {
+                    // first task: no replay yet, plain training for the full epochs
+                    genTrain.TrainSeqLoop(task.Stream, task.Expected, epochs, f => f <= solvedTask, null, 1.0);
+                }
+                else
+                {
+                    // Phase A — learn the new task with low replay weight (undiluted signal)
+                    Console.WriteLine($"--- phase A: learn ({learnEpochs} epochs, replayWeight {learnReplayWeight}) ---");
+                    genTrain.TrainSeqLoop(task.Stream, task.Expected, learnEpochs,
+                        f => f <= solvedTask + learnReplayWeight * solvedReplayMean, replay, learnReplayWeight);
+
+                    // Phase B — consolidate with full replay weight
+                    Console.WriteLine($"--- phase B: consolidate ({consolidateEpochs} epochs, replayWeight 1.0) ---");
+                    genTrain.TrainSeqLoop(task.Stream, task.Expected, consolidateEpochs,
+                        f => f <= solvedTask + solvedReplayMean, replay, 1.0);
+                }
 
                 // PASS rule (all cycles within 0.5), same as final eval — the strict
                 // solvedFitness above only drives early stopping, not the lock decision
@@ -250,6 +276,16 @@ namespace IAIBrainAI
                 }
 
                 mastered.Add(task);
+            }
+
+            // Joint polish: train on the mean fitness of ALL tasks so one network
+            // settles into satisfying the whole curriculum at once
+            int polishEpochs = (int)(epochs * polishEpochFraction);
+            if (polishEpochs > 0)
+            {
+                Console.WriteLine($"===== joint polish over {tasks.Count} tasks ({polishEpochs} epochs) =====");
+                double solvedAll = tasks.Average(t => -0.25 * t.Cycles * t.OutputCount + 0.001);
+                genTrain.TrainJointLoop(tasks, polishEpochs, f => f <= solvedAll);
             }
 
             // forgetting metric: re-evaluate every task on the final network
