@@ -118,6 +118,39 @@ namespace IAIBrainAI
                 fitnesses[k] = fitness;
             });
 
+            return Evolve(fitnesses);
+        }
+
+        // Control/rollout tasks: fitness is a score to MAXIMIZE (e.g. survival time),
+        // so store it negated and minimize as usual.
+        public void TrainControlLoop(Func<NeuronPool, double> scoreFn, int epochs)
+        {
+            for (int i = 0; i < epochs; i++)
+            {
+                double bestOfGeneration = TrainControl(scoreFn);
+                Console.WriteLine($"Epoch [{i}]: best score {-bestOfGeneration:F1} avg {-LastAverageFitness:F1}");
+                UpdateStagnation(bestOfGeneration);
+            }
+        }
+
+        public double TrainControl(Func<NeuronPool, double> scoreFn)
+        {
+            int count = population.Count;
+            var fitnesses = new double[count];
+
+            Parallel.For(0, count, k =>
+            {
+                fitnesses[k] = -scoreFn(population[k]);
+            });
+
+            return Evolve(fitnesses);
+        }
+
+        // Shared selection + breeding step. fitnesses: lower = better.
+        private double Evolve(double[] fitnesses)
+        {
+            int count = fitnesses.Length;
+
             LastAverageFitness = fitnesses.Average();
 
             List<NeuronPool> oldGenerationList = new();
@@ -186,18 +219,7 @@ namespace IAIBrainAI
                 fitnesses[k] = fitness;
             });
 
-            LastAverageFitness = fitnesses.Average();
-
-            List<NeuronPool> oldGenerationList = new();
-            foreach (int k in Enumerable.Range(0, count).OrderBy(k => fitnesses[k]))
-            {
-                oldGenerationList.Add(population[k]);
-            }
-
-            population.Clear();
-            population.AddRange(GenerateNextGeneration(oldGenerationList));
-
-            return fitnesses.Min();
+            return Evolve(fitnesses);
         }
 
         // assumes sourcegeneration list is sorted by fitness with the fittest at index 0

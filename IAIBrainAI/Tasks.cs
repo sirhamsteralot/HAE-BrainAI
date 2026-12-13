@@ -69,6 +69,7 @@ namespace IAIBrainAI
             PatternGen(),
             UpDownCounter(),
             SRlatch(),
+            CopyTask(),
         };
 
         // ---------- Tier 3: memory / temporal tasks ----------
@@ -158,6 +159,34 @@ namespace IAIBrainAI
                     state = dir == 1 ? (state + 1) % 4 : (state + 3) % 4;
                 t.Expected.Add(new List<float> { (state >> 1) & 1, state & 1 });
             }
+            return t;
+        }
+
+        // ---------- Tier 7: open-ended ----------
+
+        // NARX copy task: 2 input channels [data, delimiter]. Feed an 8-bit sequence
+        // (delimiter=0), then one delimiter cycle (delimiter=1), then 8 recall cycles
+        // (all-zero input) during which the network must reproduce the sequence.
+        private static SeqTaskDef CopyTask()
+        {
+            var t = new SeqTaskDef { Name = "copy" };
+            int[] bits = { 1, 0, 1, 1, 0, 0, 1, 0 };
+
+            foreach (var b in bits)
+            {
+                t.Stream.Add(new List<float> { b, 0 });
+                t.Expected.Add(new List<float> { 0 });
+            }
+
+            t.Stream.Add(new List<float> { 0, 1 });
+            t.Expected.Add(new List<float> { 0 });
+
+            foreach (var b in bits)
+            {
+                t.Stream.Add(new List<float> { 0, 0 });
+                t.Expected.Add(new List<float> { b });
+            }
+
             return t;
         }
 

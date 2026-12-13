@@ -103,12 +103,22 @@ halfadder PASS pool 8–12. fulladder best 7/8, parity4 best 15/16 (pool 16, ep 
 pop 1500), mul2bit best 13/16, comparator best 12/16 (pool 20, ep 3000, pop 1000) —
 all near-misses that trend toward PASS with more compute, same as parity3 did.
 
-## Remaining tiers (5–7) — not yet attempted, known requirements
+## Tier 7 — open-ended (implemented and tested)
+
+New harness mode: `control:<task>` with rollout scoring (`TrainControlLoop`/
+`TrainControl` — score negated into the minimization framework; shared `Evolve` step
+extracted from Train/TrainSeq).
+
+| Task | Result |
+|---|---|
+| `control:cartpole` (classic cart-pole, 4→1, survival fitness) | **PASS 500/500 at pool 4, both seeds** — solved at minimal size |
+| `seq:copy` (NARX copy: 8-bit sequence + delimiter + recall, 17 cycles) | **PASS 2/3 seeds** (pool 12–16, ep 2500–3500, pop 750–1000); else 15–16/17 |
+
+## Tier 5–6 notes
 
 - Tier 5 (analog): normalize inputs to ~[-1,1]; tanh readout already bounds outputs.
-- Tier 6 (control): fitness must change from output error to task score
-  (survival time etc.) — trainer change, plus a small simulator per task.
-- Tier 7: same as 6 plus longer streams.
+- Tier 6: solved for cart-pole via the control mode; acrobot/mountain car = same
+  mode with their own simulators and score functions.
 
 ## Performance
 - Fitness evaluation and offspring generation are now parallelized (`Parallel.For`

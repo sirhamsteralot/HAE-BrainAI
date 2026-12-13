@@ -17,7 +17,8 @@ namespace IAIBrainAI
             int population = args.Length > 6 ? int.Parse(args[6]) : 250;
 
             bool sequential = taskName.StartsWith("seq:");
-            string bareName = sequential ? taskName.Substring(4) : taskName;
+            bool control = taskName.StartsWith("control:");
+            string bareName = taskName.Contains(':') ? taskName.Substring(taskName.IndexOf(':') + 1) : taskName;
 
             Console.WriteLine($"IAIBRAINAI task={taskName} poolSize={poolSize} epochs={epochs} runs={runs} seed={seed}");
 
@@ -55,6 +56,24 @@ namespace IAIBrainAI
                 Console.WriteLine(pass == task.Cycles
                     ? $"RESULT: PASS ({pass}/{task.Cycles}) bestFitness={genTrain.BestFitnessEver:F4}"
                     : $"RESULT: FAIL ({pass}/{task.Cycles}) bestFitness={genTrain.BestFitnessEver:F4}");
+            }
+            else if (control)
+            {
+                Func<NeuronPool, double> scoreFn = bareName switch
+                {
+                    "cartpole" => pool => ControlTasks.CartPoleScore(pool),
+                    _ => throw new Exception($"unknown control task '{bareName}'"),
+                };
+
+                const int inputCount = 4, outputCount = 1;
+                neuronPool.AddProbes(outputCount, inputCount);
+                neuronPool.RandomConnectionStep(random, connections);
+
+                genTrain.TrainControlLoop(scoreFn, epochs);
+
+                double survival = ControlTasks.CartPoleScore(genTrain.population[0]);
+                Console.WriteLine($"RESULT: survival {survival:F0}/{ControlTasks.CartPoleMaxCycles} bestEver {-genTrain.BestFitnessEver:F0} " +
+                    (survival >= ControlTasks.CartPoleMaxCycles ? "PASS" : "FAIL"));
             }
             else
             {
