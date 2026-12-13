@@ -7,6 +7,7 @@ namespace IAIBrainAI
         static void Main(string[] args)
         {
 
+            // usage: <task|seq:task> <poolSize> <epochs> <runs> <seed> <connections> <population>
             string taskName = args.Length > 0 ? args[0] : "xor";
             int poolSize = args.Length > 1 ? int.Parse(args[1]) : 10;
             int epochs = args.Length > 2 ? int.Parse(args[2]) : 100;
@@ -15,50 +16,82 @@ namespace IAIBrainAI
             int connections = args.Length > 5 ? int.Parse(args[5]) : 25;
             int population = args.Length > 6 ? int.Parse(args[6]) : 250;
 
-            var task = Tasks.Get(taskName);
+            bool sequential = taskName.StartsWith("seq:");
+            string bareName = sequential ? taskName.Substring(4) : taskName;
 
-            Console.WriteLine($"IAIBRAINAI task={task.Name} poolSize={poolSize} epochs={epochs} runs={runs} seed={seed}");
+            Console.WriteLine($"IAIBRAINAI task={taskName} poolSize={poolSize} epochs={epochs} runs={runs} seed={seed}");
 
             Random random = new Random(seed);
 
             var neuronPool = new NeuronPool();
             neuronPool.InitializeTopology(poolSize);
-            neuronPool.AddProbes(task.OutputCount, task.InputCount);
-            neuronPool.RandomConnectionStep(random, connections);
 
             GeneticTrainer genTrain = new GeneticTrainer(neuronPool, seed);
             genTrain.runsToProcess = runs;
             genTrain.maxPopulationSize = population;
 
-            genTrain.TrainLoop(task.Inputs, task.Outputs, epochs);
-
-            int pass = 0;
-            for (int i = 0; i < task.Inputs.Count; i++)
+            if (sequential)
             {
-                Console.Write($"[{i}] in=[ ");
-                foreach (var input in task.Inputs[i])
-                    Console.Write($"{input} ");
-                Console.Write("] out=[ ");
+                var task = Tasks.GetSeq(bareName);
+                neuronPool.AddProbes(task.OutputCount, task.InputCount);
+                neuronPool.RandomConnectionStep(random, connections);
 
-                var output = genTrain.RunSample(genTrain.population[0], task.Inputs[i]);
-                bool samplePass = true;
+                genTrain.TrainSeqLoop(task.Stream, task.Expected, epochs);
 
-                for (int o = 0; o < output.Count; o++)
+                var trace = genTrain.RunSequence(genTrain.population[0], task.Stream);
+
+                int pass = 0;
+                for (int c = 0; c < task.Cycles; c++)
                 {
-                    Console.Write($"{output[o]:F3} ");
-                    if (Math.Abs(output[o] - task.Outputs[i][o]) > 0.5f)
-                        samplePass = false;
+                    bool ok = true;
+                    for (int o = 0; o < trace[c].Count; o++)
+                        if (Math.Abs(trace[c][o] - task.Expected[c][o]) > 0.5f)
+                            ok = false;
+
+                    Console.WriteLine($"cycle [{c}] in=[ {string.Join(' ', task.Stream[c])} ] out=[ {string.Join(' ', trace[c].Select(v => v.ToString("F3")))} ] expected=[ {string.Join(' ', task.Expected[c])} ] {(ok ? "OK" : "MISS")}");
+                    if (ok) pass++;
                 }
 
-                Console.WriteLine($"] expected=[ {string.Join(' ', task.Outputs[i])} ] {(samplePass ? "OK" : "MISS")}");
-
-                if (samplePass)
-                    pass++;
+                Console.WriteLine(pass == task.Cycles
+                    ? $"RESULT: PASS ({pass}/{task.Cycles}) bestFitness={genTrain.BestFitnessEver:F4}"
+                    : $"RESULT: FAIL ({pass}/{task.Cycles}) bestFitness={genTrain.BestFitnessEver:F4}");
             }
+            else
+            {
+                var task = Tasks.Get(bareName);
+                neuronPool.AddProbes(task.OutputCount, task.InputCount);
+                neuronPool.RandomConnectionStep(random, connections);
 
-            Console.WriteLine(pass == task.Inputs.Count
-                ? $"RESULT: PASS ({pass}/{task.Inputs.Count}) bestFitness={genTrain.BestFitnessEver:F4}"
-                : $"RESULT: FAIL ({pass}/{task.Inputs.Count}) bestFitness={genTrain.BestFitnessEver:F4}");
+                genTrain.TrainLoop(task.Inputs, task.Outputs, epochs);
+
+                int pass = 0;
+                for (int i = 0; i < task.Inputs.Count; i++)
+                {
+                    Console.Write($"[{i}] in=[ ");
+                    foreach (var input in task.Inputs[i])
+                        Console.Write($"{input} ");
+                    Console.Write("] out=[ ");
+
+                    var output = genTrain.RunSample(genTrain.population[0], task.Inputs[i]);
+                    bool samplePass = true;
+
+                    for (int o = 0; o < output.Count; o++)
+                    {
+                        Console.Write($"{output[o]:F3} ");
+                        if (Math.Abs(output[o] - task.Outputs[i][o]) > 0.5f)
+                            samplePass = false;
+                    }
+
+                    Console.WriteLine($"] expected=[ {string.Join(' ', task.Outputs[i])} ] {(samplePass ? "OK" : "MISS")}");
+
+                    if (samplePass)
+                        pass++;
+                }
+
+                Console.WriteLine(pass == task.Inputs.Count
+                    ? $"RESULT: PASS ({pass}/{task.Inputs.Count}) bestFitness={genTrain.BestFitnessEver:F4}"
+                    : $"RESULT: FAIL ({pass}/{task.Inputs.Count}) bestFitness={genTrain.BestFitnessEver:F4}");
+            }
         }
     }
 }

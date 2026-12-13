@@ -61,6 +61,55 @@ After the network rework below (800 epochs, pop 500, 4 seeds 1007–4007):
   **reverted** — it diluted the signal and broke XOR. More initial connections / more
   runs did not help.
 
+## Tier 2 — multi-bit combinational (interim, 1500 epochs / pop 500 unless noted)
+
+| Task | Result | Notes |
+|---|---|---|
+| halfadder | PASS at pool 8–12 (seeds 1007/2007) | |
+| fulladder | FAIL 5–6/8 at pool 8–16 even at ep 2500 / pop 1000 | heavier runs in progress |
+| mul2bit | FAIL ~10/16 at pool 8–16 | 16 samples × 4 outputs |
+| comparator | FAIL ~10/16 at pool 8–16 | |
+| parity4 | FAIL 10–12/16 at pool 8–16 | |
+
+Pattern: tasks with more samples/outputs need much more compute than tier 1
+(parity3 needed ep 3000–6000 / pop 1000–2000 to pass). runs=15 was worse than
+runs=10 for fulladder (recurrent washout) — keep runs=10 for combinational tasks.
+
+## Tier 3 — memory / temporal (sequential harness, `seq:` prefix; 12-cycle streams)
+
+Pool 10, ep 2000–2500, pop 500, 3 seeds:
+
+| Task | Result |
+|---|---|
+| delay2 | **PASS 3/3** |
+| detect101 | **PASS 3/3** |
+| patterngen | **PASS 3/3** (autonomous, bias-driven) |
+| tflipflop | PASS 2/4 seeds (else 10–11/12) |
+| countmod4 | best 11/12 at pool 12–16, ep 4000, pop 1000 — open |
+
+Sequential eval added: `GeneticTrainer.RunSequence` / `TrainSeq` (reset once, one
+Activate+Push per cycle, per-cycle outputs), `SeqTaskDef` in Tasks.cs.
+
+## Tier 4 — sequential machines
+
+| Task | Result |
+|---|---|
+| updown (2-bit up/down counter) | **PASS** pool 12–16 (2/3 seeds) |
+| srlatch (Q + Q̄) | **PASS** pool 12–16 (2/3 seeds) |
+
+## Tier 2 final numbers (heavy configs)
+
+halfadder PASS pool 8–12. fulladder best 7/8, parity4 best 15/16 (pool 16, ep 4000,
+pop 1500), mul2bit best 13/16, comparator best 12/16 (pool 20, ep 3000, pop 1000) —
+all near-misses that trend toward PASS with more compute, same as parity3 did.
+
+## Remaining tiers (5–7) — not yet attempted, known requirements
+
+- Tier 5 (analog): normalize inputs to ~[-1,1]; tanh readout already bounds outputs.
+- Tier 6 (control): fitness must change from output error to task score
+  (survival time etc.) — trainer change, plus a small simulator per task.
+- Tier 7: same as 6 plus longer streams.
+
 ## Performance
 - Fitness evaluation and offspring generation are now parallelized (`Parallel.For`
   across the population; per-offspring deterministic RNGs). 24 cores:

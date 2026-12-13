@@ -10,6 +10,21 @@ namespace IAIBrainAI
         public int OutputCount => Outputs[0].Count;
     }
 
+    /// <summary>
+    /// Sequential task: a stream of input vectors (one per cycle) and the expected
+    /// output vector at each cycle. The pool is reset once, then fed the stream.
+    /// </summary>
+    internal class SeqTaskDef
+    {
+        public string Name = "";
+        public List<List<float>> Stream = new();
+        public List<List<float>> Expected = new();
+
+        public int InputCount => Stream[0].Count;
+        public int OutputCount => Expected[0].Count;
+        public int Cycles => Stream.Count;
+    }
+
     internal static class Tasks
     {
         public static TaskDef Get(string name)
@@ -35,6 +50,135 @@ namespace IAIBrainAI
             Comparator(),
             Parity(4, "parity4"),
         };
+
+        public static SeqTaskDef GetSeq(string name)
+        {
+            var all = AllSeq();
+            var task = all.FirstOrDefault(t => t.Name == name);
+            if (task == null)
+                throw new Exception($"unknown seq task '{name}'. Available: {string.Join(", ", all.Select(t => t.Name))}");
+            return task;
+        }
+
+        public static List<SeqTaskDef> AllSeq() => new()
+        {
+            Delay(2, "delay2"),
+            TFlipFlop(),
+            Detect101(),
+            CountMod4(),
+            PatternGen(),
+            UpDownCounter(),
+            SRlatch(),
+        };
+
+        // ---------- Tier 3: memory / temporal tasks ----------
+
+        private static SeqTaskDef Delay(int delay, string name)
+        {
+            var t = new SeqTaskDef { Name = name };
+            int[] bits = { 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1 };
+            for (int i = 0; i < bits.Length; i++)
+            {
+                t.Stream.Add(new List<float> { bits[i] });
+                int d = i - delay >= 0 ? bits[i - delay] : 0;
+                t.Expected.Add(new List<float> { d });
+            }
+            return t;
+        }
+
+        private static SeqTaskDef TFlipFlop()
+        {
+            var t = new SeqTaskDef { Name = "tflipflop" };
+            int[] pulses = { 1, 0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 1 };
+            int state = 0;
+            foreach (var p in pulses)
+            {
+                t.Stream.Add(new List<float> { p });
+                if (p == 1) state ^= 1;
+                t.Expected.Add(new List<float> { state });
+            }
+            return t;
+        }
+
+        private static SeqTaskDef Detect101()
+        {
+            var t = new SeqTaskDef { Name = "detect101" };
+            int[] bits = { 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1 };
+            for (int i = 0; i < bits.Length; i++)
+            {
+                t.Stream.Add(new List<float> { bits[i] });
+                bool hit = i >= 2 && bits[i - 2] == 1 && bits[i - 1] == 0 && bits[i] == 1;
+                t.Expected.Add(new List<float> { hit ? 1 : 0 });
+            }
+            return t;
+        }
+
+        private static SeqTaskDef CountMod4()
+        {
+            var t = new SeqTaskDef { Name = "countmod4" };
+            int[] bits = { 1, 0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 0 };
+            int count = 0;
+            int prev = 0;
+            foreach (var b in bits)
+            {
+                t.Stream.Add(new List<float> { b });
+                if (prev == 0 && b == 1) count = (count + 1) % 4;
+                prev = b;
+                t.Expected.Add(new List<float> { (count >> 1) & 1, count & 1 });
+            }
+            return t;
+        }
+
+        private static SeqTaskDef PatternGen()
+        {
+            var t = new SeqTaskDef { Name = "patterngen" };
+            int[] pattern = { 1, 0, 1, 1 };
+            for (int i = 0; i < 12; i++)
+            {
+                t.Stream.Add(new List<float> { 0 });
+                t.Expected.Add(new List<float> { pattern[i % pattern.Length] });
+            }
+            return t;
+        }
+
+        // ---------- Tier 4: sequential machines ----------
+        // Up/down counter: inputs [clock, direction]; on clock=1 the 2-bit state
+        // increments (dir=1) or decrements (dir=0) mod 4.
+
+        private static SeqTaskDef UpDownCounter()
+        {
+            var t = new SeqTaskDef { Name = "updown" };
+            int[,] inputs = { { 1, 1 }, { 0, 1 }, { 1, 1 }, { 1, 0 }, { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 }, { 1, 0 }, { 1, 1 }, { 0, 0 }, { 1, 0 } };
+            int state = 0;
+            for (int i = 0; i < inputs.GetLength(0); i++)
+            {
+                int clk = inputs[i, 0], dir = inputs[i, 1];
+                t.Stream.Add(new List<float> { clk, dir });
+                if (clk == 1)
+                    state = dir == 1 ? (state + 1) % 4 : (state + 3) % 4;
+                t.Expected.Add(new List<float> { (state >> 1) & 1, state & 1 });
+            }
+            return t;
+        }
+
+        // SR latch: inputs [S, R]; Q follows: S=1 sets Q=1, R=1 resets Q=0,
+        // both 0 holds. Outputs [Q, Qbar].
+
+        private static SeqTaskDef SRlatch()
+        {
+            var t = new SeqTaskDef { Name = "srlatch" };
+            int[,] inputs = { { 1, 0 }, { 0, 0 }, { 0, 1 }, { 0, 0 }, { 1, 0 }, { 0, 0 }, { 0, 1 }, { 1, 0 }, { 0, 0 }, { 0, 1 }, { 0, 0 }, { 1, 0 } };
+            int q = 0;
+            for (int i = 0; i < inputs.GetLength(0); i++)
+            {
+                int s = inputs[i, 0], r = inputs[i, 1];
+                t.Stream.Add(new List<float> { s, r });
+                if (s == 1) q = 1;
+                else if (r == 1) q = 0;
+                t.Expected.Add(new List<float> { q, 1 - q });
+            }
+            return t;
+        }
 
         // ---------- Tier 1: single boolean functions ----------
 

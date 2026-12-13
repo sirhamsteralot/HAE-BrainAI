@@ -63,6 +63,75 @@ namespace IAIBrainAI
             return pool.OutputSnapshot();
         }
 
+        // Sequential evaluation: reset once, then feed one input vector per cycle
+        // (one Activate + one PushNeurons per cycle), recording outputs every cycle.
+        public List<List<float>> RunSequence(NeuronPool pool, List<List<float>> stream)
+        {
+            pool.Reset();
+
+            var trace = new List<List<float>>();
+
+            foreach (var input in stream)
+            {
+                pool.Activate(input);
+                pool.PushNeurons();
+                trace.Add(pool.OutputSnapshot());
+            }
+
+            return trace;
+        }
+
+        public void TrainSeqLoop(List<List<float>> stream, List<List<float>> expected, int epochs)
+        {
+            if (stream.Count != expected.Count)
+                throw new Exception("stream/expected cycle count mismatch!");
+
+            for (int i = 0; i < epochs; i++)
+            {
+                double bestOfGeneration = TrainSeq(stream, expected);
+                Console.WriteLine($"Epoch [{i}]: best {bestOfGeneration:F4} avg {LastAverageFitness:F4}");
+                UpdateStagnation(bestOfGeneration);
+            }
+        }
+
+        public double TrainSeq(List<List<float>> stream, List<List<float>> expected)
+        {
+            int count = population.Count;
+            var fitnesses = new double[count];
+
+            Parallel.For(0, count, k =>
+            {
+                double fitness = 0;
+                var trace = RunSequence(population[k], stream);
+
+                for (int c = 0; c < trace.Count; c++)
+                {
+                    for (int o = 0; o < expected[c].Count; o++)
+                    {
+                        double diff = expected[c][o] - trace[c][o];
+                        fitness += diff * diff;
+                        if (Math.Abs(diff) < 0.5)
+                            fitness -= 0.25;
+                    }
+                }
+
+                fitnesses[k] = fitness;
+            });
+
+            LastAverageFitness = fitnesses.Average();
+
+            List<NeuronPool> oldGenerationList = new();
+            foreach (int k in Enumerable.Range(0, count).OrderBy(k => fitnesses[k]))
+            {
+                oldGenerationList.Add(population[k]);
+            }
+
+            population.Clear();
+            population.AddRange(GenerateNextGeneration(oldGenerationList));
+
+            return fitnesses.Min();
+        }
+
         private void UpdateStagnation(double best)
         {
             // improvement must be meaningful (>1%), not noise, to reset stagnation
