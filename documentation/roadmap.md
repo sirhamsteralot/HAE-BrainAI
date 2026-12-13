@@ -48,8 +48,11 @@ pool ~10–12 (their known solo sizes), forgetting metric 12/12.
 - Generalize the curriculum runner to N tasks: `curriculum:a,b,c,...` (works today).
 - Replay tuning: stochastic replay (`replaySampleFraction`) tested — f=0.5 on par
   with full replay but thinner safety margin, f=0.3 shows real forgetting; keep 1.0.
-  Remaining knob: adaptive replay weight (restore full weight when a mastered task's
-  re-eval degrades) instead of age decay.
+  Mean-normalized replay + learn→consolidate phases + joint polish implemented; the
+  low-replay learn phase measured **harmful** (default `learnReplayWeight` = 1.0).
+  Whole curriculum in one model: 2 tasks full PASS (24/24); 3+ tasks stall on the
+  last-added task, mastered tasks hold. Remaining: per-task epoch scaling, seed sweeps,
+  adaptive replay weight (restore full weight when a mastered task degrades).
 
 ## Phase 3 — Multi-pool brain: experts + training center
 

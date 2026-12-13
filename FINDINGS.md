@@ -220,3 +220,26 @@ on later tasks), but the safety margin shrinks — at f=0.3 a locked task still 
 (6/12), because replay is the only layer that catches *indirect* interference through
 unlocked/new connections. Conclusion: keep f=1.0 for safety; stochastic replay is a
 compute-saving knob, not a forgetting fix.
+
+## Phase 1 extension — mean replay, learn→consolidate phases, joint polish, ordering
+
+Curriculum runner now: per task a learn phase (replayWeight = `learnReplayWeight`,
+60% of epochs) then a consolidate phase (replayWeight 1.0); replay contribution is
+the **mean** over mastered tasks (not the sum); after the last task a **joint polish**
+runs `polishEpochFraction`·epochs on the mean fitness of ALL tasks
+(`TrainJointLoop`). New CLI args 11/12 = learnReplayWeight / polishEpochFraction.
+
+| Config (pool 12-16, ep 5000-10000, pop 500-1000) | Result |
+|---|---|
+| 3-task delay2→detect101→patterngen, full replay + mean + polish | 29/30/32 of 36 (seeds 1007/2007/3007) — matches sum-replay baselines, delay2 12/12 |
+| same but learn phase at replayWeight 0.25 | **worse**: 29/23/32 of 36; delay2 dropped to 7/12 (seed 2007) — low replay lets new tasks damage old ones via unlocked paths. Default learnReplayWeight is now 1.0 |
+| 4-task + polish, w=1.0 | 35/48 (= baseline), delay2 12/12 |
+| 3-task heavy: pool 16, ep 10000, pop 1000, seed 3007 | 32/36 — no gain over light config |
+| 2-task delay2→detect101, seed 3007 | **PASS 24/24** with the new pipeline |
+| ordering: patterngen FIRST | 25–26/36 — later input-driven tasks suffer (delay2 7-8/12); patterngen first is bad |
+| ordering: patterngen middle | 32/36 — same as delay2-first |
+
+Conclusion: the whole curriculum fits in one model for 2 tasks (full PASS). For 3+
+tasks the stall is the last-added task (patterngen 8–9/12), not forgetting —
+mastered tasks hold 12/12. Remaining levers: per-task epoch scaling, seed sweeps,
+pool growth for later tasks.

@@ -20,6 +20,8 @@ dotnet IAIBrainAI/bin/Debug/net10.0/IAIBrainAI.dll <task> <poolSize> <epochs> [r
 | `seedCount` | 1 | >1 runs that many consecutive seeds and prints `SWEEP RESULT: x/y PASS` |
 | `addNeuronChance` | 0 | per-mutation probability of growing a new neuron (NEAT-style split); pool capped at 3× `poolSize` |
 | `replaySampleFraction` | 1.0 | curriculum mode: per-generation probability of re-scoring each mastered task (stochastic replay); most recent task always included |
+| `learnReplayWeight` | 1.0 | curriculum mode: replay weight during a task's learn phase (first 60% of its epochs); 1.0 = full replay throughout (measured safer than low values) |
+| `polishEpochFraction` | 0.25 | curriculum mode: after the last task, fraction of `epochs` spent in joint polish over ALL tasks (mean fitness) |
 
 Each epoch prints `best` and `avg` fitness (lower = better), then per-sample outputs
 with `OK`/`MISS` against expected, then `RESULT: PASS/FAIL`. On PASS the winning

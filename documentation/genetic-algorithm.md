@@ -66,6 +66,14 @@ mechanisms protect mastered tasks while later ones train (options A+D from
   included) — cheaper on later tasks, but weakens the indirect-interference
   protection (measured: at 0.3 a locked task decayed to 6/12).
 
+Curriculum training per task is two-phase: a **learn phase** (first 60% of epochs,
+replayWeight = `learnReplayWeight`) then a **consolidate phase** (full replay weight).
+Replay contribution is the **mean** over (sampled) mastered tasks, so adding tasks does
+not rescale the fitness. After the last task, a **joint polish** (`TrainJointLoop`,
+`polishEpochFraction`·epochs) trains on the mean fitness of all tasks together.
+Measured: low learn-phase replay hurts retention (default 1.0); polish is neutral-to-
+helpful; patterngen-first ordering is bad — keep input-driven tasks early.
+
 After the last task, every task is re-evaluated on the final network — the forgetting
 metric. Full PASS saves `best_curriculum_..._seed<N>.net` (Save format carries the
 importance field).
