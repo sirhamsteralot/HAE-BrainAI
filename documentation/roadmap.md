@@ -54,11 +54,13 @@ pool ~10–12 (their known solo sizes), forgetting metric 12/12.
   last-added task, mastered tasks hold. Remaining: per-task epoch scaling, seed sweeps,
   adaptive replay weight (restore full weight when a mastered task degrades).
 
-## Phase 3 — Multi-pool brain: experts + training center
+## Phase 3 — Multi-pool brain: experts + training center (brain mode done)
 
-- `Brain` = container of subpools + a small controller pool; explicit task-ID input;
-  controller gates which subpool routes/updates (options C/E).
-- Curricula across task families; measure transfer vs interference between experts.
+- `brain:t1,t2,...` implemented: one subpool per task, explicit task switch routes I/O,
+  each subpool evolved solo. **PASS 48/48** on `brain:delay2,detect101,patterngen,tflipflop`
+  (pool 12, ep 6000, seed 1007); all-12-task brain matches solo per-task difficulty.
+- Remaining: learned gating controller (small pool deciding which subpool is active)
+  instead of the explicit switch; per-task compute for solo-hard tasks.
 
 ## Phase 4 — Autonomy: self-generated stimuli, lifelong learning
 

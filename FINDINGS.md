@@ -276,3 +276,21 @@ pool growth for later tasks.
   (patterngen/tflipflop) under replay — a search problem. Levers left: more epochs for
   the last task, more seeds, larger pop, or a mechanism that gives the new task fresh
   capacity (growth was neutral; expert subpools = roadmap phase 3).
+
+## Brain mode (multi-pool, phase 3) — single model with all tasks
+
+New `brain:t1,t2,...` mode: one subpool ("expert") per seq task; the explicit task
+switch routes input/output to the active subpool, so tasks cannot interfere.
+Each subpool is evolved solo; mixed probe counts allowed. Winners saved as
+`best_brain_<task>_seed<N>.net` on full PASS.
+
+| Brain | Settings | Result |
+|---|---|---|
+| `brain:delay2,detect101,patterngen,tflipflop` | 4 subpools, pool 12, ep 6000, pop 500, seed 1007 | **PASS 48/48** (all four 12/12, saved) |
+| same, seeds 3007/2007/4007 | pool 12, ep 6000 | 47/48, 47/48, 46/48 — tflipflop 10-11/12 (solo-hard task; solo sweep passes 3/8 seeds) |
+| all 12 seq tasks | 12 subpools, pool 12, ep 4000, pop 800, seed 1007 | 176/198 — 6 subpools perfect, rest match their SOLO difficulty (countmod8 12/24, copy12 22/25, countmod4 9/12, tflipflop 11/12): isolation works, no cross-task interference |
+
+Conclusion: a single brain now holds every task it is given, each at its solo
+performance level — the single-pool lock+replay protects mastered tasks, and the
+brain removes the last-task search bottleneck entirely. Remaining: per-task compute
+for solo-hard tasks, and a learned gating controller instead of the explicit switch.

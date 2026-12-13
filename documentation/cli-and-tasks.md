@@ -36,7 +36,8 @@ network is saved to `best_<task>_seed<N>.net` (text format: `neuron <i> <type>` 
 | (none) | `xor` | `Tasks.Get` — combinational samples via `RunSample` | squared error − 0.25/output bonus |
 | `seq:` | `seq:delay2` | `Tasks.GetSeq` — 12-cycle input streams via `RunSequence` | same, per cycle |
 | `control:` | `control:cartpole` | `ControlTasks` simulators, rollout via score function | negated survival time |
-| `curriculum:` | `curriculum:delay2,detect101` | trains seq tasks in order (explicit task switch); after each solved task its connections are importance-locked and the task is replayed while later tasks train; all tasks re-evaluated at the end (forgetting metric) | current task + Σ `replayWeight`·(mastered tasks) |
+| `curriculum:` | `curriculum:delay2,detect101` | trains seq tasks in order in ONE pool (explicit task switch); after each solved task its connections are importance-locked and the task is replayed while later tasks train; all tasks re-evaluated at the end (forgetting metric) | current task + Σ `replayWeight`·(mastered tasks) |
+| `brain:` | `brain:delay2,detect101,patterngen,tflipflop` | multi-pool brain: one subpool per task, explicit task switch routes I/O to the active subpool, each subpool evolved solo (no interference by construction; mixed probe counts OK). Full PASS saves `best_brain_<task>_seed<N>.net` per subpool | per-subpool solo fitness |
 
 ## Available tasks (`Tasks.cs`, `ControlTasks.cs`)
 
@@ -69,8 +70,11 @@ dotnet IAIBrainAI/bin/Debug/net10.0/IAIBrainAI.dll seq:detect101 10 2000 10 1007
 # Control task
 dotnet IAIBrainAI/bin/Debug/net10.0/IAIBrainAI.dll control:cartpole 4 1000 10 12311273 25 500
 
-# Continual curriculum: learn delay2, then detect101 without forgetting delay2
+# Continual curriculum: learn delay2, then detect101 without forgetting delay2 (one pool)
 dotnet IAIBrainAI/bin/Debug/net10.0/IAIBrainAI.dll curriculum:delay2,detect101 10 6000 10 1007 25 500
+
+# Multi-pool brain: one subpool per task — a single model holding all tasks
+dotnet IAIBrainAI/bin/Debug/net10.0/IAIBrainAI.dll brain:delay2,detect101,patterngen,tflipflop 12 6000 10 1007 25 500
 ```
 
 Curriculum tasks must share probe counts (inputs/outputs). On full PASS the winner is

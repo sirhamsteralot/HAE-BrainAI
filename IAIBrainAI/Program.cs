@@ -8,7 +8,7 @@ namespace IAIBrainAI
         static void Main(string[] args)
         {
 
-            // usage: <task|seq:task|control:task|curriculum:t1,t2,...> <poolSize> <epochs> <runs> <seed> <connections> <population> [seedCount] [addNeuronChance] [replaySampleFraction] [learnReplayWeight] [polishEpochFraction] [epochGrowthPerTask] [lockLambda] [useGpu]
+            // usage: <task|seq:task|control:task|curriculum:t1,t2,...|brain:t1,t2,...> <poolSize> <epochs> <runs> <seed> <connections> <population> [seedCount] [addNeuronChance] [replaySampleFraction] [learnReplayWeight] [polishEpochFraction] [epochGrowthPerTask] [lockLambda] [useGpu]
             string taskName = args.Length > 0 ? args[0] : "xor";
             int poolSize = args.Length > 1 ? int.Parse(args[1]) : 10;
             int epochs = args.Length > 2 ? int.Parse(args[2]) : 100;
@@ -48,6 +48,7 @@ namespace IAIBrainAI
             bool sequential = taskName.StartsWith("seq:");
             bool control = taskName.StartsWith("control:");
             bool curriculum = taskName.StartsWith("curriculum:");
+            bool brain = taskName.StartsWith("brain:");
 
             if (taskName == "gpu-parity")
             {
@@ -93,6 +94,12 @@ namespace IAIBrainAI
             if (curriculum)
             {
                 pass = RunCurriculum(bareName.Split(','), poolSize, epochs, runs, seed, connections, population, addNeuronChance, replaySampleFraction, learnReplayWeight, polishEpochFraction, epochGrowthPerTask, lockLambda, useGpu);
+                return pass;
+            }
+
+            if (brain)
+            {
+                pass = RunBrain(bareName.Split(','), poolSize, epochs, runs, seed, connections, population, addNeuronChance, useGpu);
                 return pass;
             }
 
@@ -195,6 +202,78 @@ namespace IAIBrainAI
             }
 
             return pass;
+        }
+
+        // Brain mode: one subpool ("expert") per task; the explicit task switch routes
+        // input/output to the active subpool, so tasks cannot interfere by construction.
+        // Each subpool is evolved solo on its own task. Mixed probe counts are allowed.
+        static bool RunBrain(string[] names, int poolSize, int epochs, int runs, int seed, int connections, int population, float addNeuronChance, int useGpu)
+        {
+            var tasks = names.Select(n => Tasks.GetSeq(n.Trim())).ToList();
+            Console.WriteLine($"IAIBRAINAI brain=[{string.Join(", ", tasks.Select(t => t.Name))}] subpools={tasks.Count} poolSize={poolSize} epochs={epochs} runs={runs} seed={seed}");
+
+            var trainers = new List<GeneticTrainer>();
+
+            for (int ti = 0; ti < tasks.Count; ti++)
+            {
+                var task = tasks[ti];
+                var rng = new Random(seed * 31 + ti);
+                var pool = new NeuronPool();
+                pool.InitializeTopology(poolSize);
+                pool.maxPoolSize = poolSize * 3;
+                pool.AddProbes(task.OutputCount, task.InputCount);
+                pool.RandomConnectionStep(rng, connections);
+
+                var genTrain = new GeneticTrainer(pool, seed * 31 + ti);
+                genTrain.runsToProcess = runs;
+                genTrain.maxPopulationSize = population;
+                genTrain.addNeuronChance = addNeuronChance;
+                genTrain.useGpu = useGpu == 1;
+                trainers.Add(genTrain);
+            }
+
+            if (useGpu == 1)
+                Console.WriteLine($"GPU eval: {(GpuEval.Available ? GpuEval.DeviceName : "unavailable, falling back to CPU")}");
+
+            for (int ti = 0; ti < tasks.Count; ti++)
+            {
+                var task = tasks[ti];
+                Console.WriteLine($"===== brain subpool [{ti}] task {task.Name} =====");
+                double solvedFitness = -0.25 * task.Cycles * task.OutputCount + 0.001;
+                trainers[ti].TrainSeqLoop(task.Stream, task.Expected, epochs, f => f <= solvedFitness);
+            }
+
+            // evaluate every task on its own subpool
+            int totalOk = 0, totalCycles = 0;
+            bool allPass = true;
+
+            for (int ti = 0; ti < tasks.Count; ti++)
+            {
+                var task = tasks[ti];
+                var trace = trainers[ti].RunSequence(trainers[ti].population[0], task.Stream);
+                int ok = CountOkCycles(trace, task.Expected);
+                Console.WriteLine($"[{task.Name}] RESULT: {ok}/{task.Cycles} bestFitness={trainers[ti].BestFitnessEver:F4}");
+                totalOk += ok;
+                totalCycles += task.Cycles;
+                if (ok != task.Cycles)
+                    allPass = false;
+            }
+
+            Console.WriteLine(allPass
+                ? $"BRAIN RESULT: PASS ({totalOk}/{totalCycles} cycles across {tasks.Count} subpools)"
+                : $"BRAIN RESULT: FAIL ({totalOk}/{totalCycles} cycles across {tasks.Count} subpools)");
+
+            if (allPass)
+            {
+                for (int ti = 0; ti < tasks.Count; ti++)
+                {
+                    string path = $"best_brain_{tasks[ti].Name}_seed{seed}.net";
+                    trainers[ti].population[0].Save(path);
+                }
+                Console.WriteLine($"saved {tasks.Count} winning subpools to best_brain_<task>_seed{seed}.net");
+            }
+
+            return allPass;
         }
 
         // Number of cycles where every output is within 0.5 of expected (the PASS rule).
