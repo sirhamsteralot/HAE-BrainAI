@@ -112,7 +112,7 @@ extracted from Train/TrainSeq).
 | Task | Result |
 |---|---|
 | `control:cartpole` (classic cart-pole, 4→1, survival fitness) | **PASS 500/500 at pool 4, both seeds** — solved at minimal size |
-| `seq:copy` (NARX copy: 8-bit sequence + delimiter + recall, 17 cycles) | **PASS 2/3 seeds** (pool 12–16, ep 2500–3500, pop 750–1000); else 15–16/17 |
+| `seq:copy` (NARX copy: 8-bit sequence + delimiter + recall, 17 cycles) | **PASS 5/8 seeds** at pool 14, ep 3000, pop 1000 (seeds 3007/4007/5007/8007 + earlier 1007@12, 2007@16); failures are 15–16/17 — one recall cycle off |
 
 ## Tier 5–6 notes
 
