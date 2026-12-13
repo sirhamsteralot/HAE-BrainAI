@@ -259,3 +259,20 @@ pool growth for later tasks.
   into CSR every generation dominates; e.g. pool 28, ep 800: CPU 44.6s vs GPU 46.0s).
   Kernel win only materializes for large pools (N>=100) where packing is relatively
   cheaper — revisit when models get big. Default stays CPU (useGpu=0).
+
+## Single-model-all-tasks push (curriculum knobs + sweeps)
+
+- 2-task `curriculum:delay2,detect101` pool 10 ep 6000 pop 500, 8-seed sweep
+  (1007-1014): 0/8 full PASS (22-23/24 each); the 24/24 PASS was seed 3007 — full PASS
+  is real but seed-dependent at these settings.
+- 3-task with tflipflop: delay2→detect101→tflipflop 27-28/36; delay2→tflipflop→detect101
+  26/36 — tflipflop stalls at 4-5/12 whenever trained under replay (solo it passes
+  2/4 seeds). detect101→tflipflop 2-task: 17/24.
+- 3-task with patterngen last + epochGrowth 1.0 (patterngen gets 3x epochs, pool 16,
+  pop 1000, seed 3007): in progress.
+- Bigger pool (28) did not fix the last-task stall (30-33/36).
+- Conclusion so far: forgetting is solved (mastered tasks hold 11-12/12 in every run);
+  the entire curriculum in ONE model is gated by optimizing the hardest last task
+  (patterngen/tflipflop) under replay — a search problem. Levers left: more epochs for
+  the last task, more seeds, larger pop, or a mechanism that gives the new task fresh
+  capacity (growth was neutral; expert subpools = roadmap phase 3).
