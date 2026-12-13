@@ -138,5 +138,24 @@ extracted from Train/TrainSeq).
 - Built-in multi-seed sweep: 8th CLI arg `seedCount` runs N seeds in-process and
   prints `SWEEP RESULT: x/y PASS` (verified: xor pool 6 -> 3/3 PASS).
 - Winning networks are saved on PASS (`best_<task>_seed<N>.net`, text format:
-  `neuron <i> <type>` / `conn <from> <to> <weight>`).
+  `neuron <i> <type>` / `conn <from> <to> <weight> <importance>`).
 - Early stopping on solved (see tier 7 section).
+
+## Phase 1 — continual learning (curriculum mode)
+
+New `curriculum:t1,t2,...` mode: trains seq tasks in order with an explicit task switch.
+After each task PASSes, its connections are importance-locked (option A: ablation
+measures `Connection.Importance`; `MutateConnections` scales deviation/removal by
+`1/(1+4*importance)`) and the task is replayed in the fitness of later tasks (option D,
+replayWeight=1.0). After the last task, every task is re-evaluated on the final network
+= forgetting metric.
+
+| Curriculum | Settings | Result |
+|---|---|---|
+| `curriculum:delay2,detect101` | pool 10, ep 6000, pop 500, runs 10 | seed 3007 **PASS 24/24** (saved `best_curriculum_delay2+detect101_seed3007.net`, 87 conns, importance up to 10.7); seed 1007: delay2 12/12 retained, detect101 11/12; seed 2007: detect101 12/12, delay2 11/12 |
+
+Reading: locking + replay demonstrably protect a mastered task (delay2 held 12/12 or
+11/12 while detect101 trained; solo detect101 passes 12/12 at ep 2500, seed 1007).
+Bottleneck is detect101 under replay pressure, not forgetting — more compute/seeds
+should close it. Note: the lock decision uses the PASS rule (all cycles within 0.5),
+not the stricter early-stopping threshold.

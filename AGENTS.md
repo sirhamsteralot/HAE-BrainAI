@@ -9,21 +9,29 @@ backpropagation. The current benchmark task is XOR (2 inputs → 1 output).
 **Current design goal: do as much as possible with as few neurons as possible.**
 When changing anything, prefer solutions that keep small pools trainable (measured:
 XOR is solved with a 5-neuron pool + 3 probes; 4 neurons cannot represent it).
+**Ultimate goal** (self-evolving brain, continual learning without forgetting,
+controller subpool): see `documentation/vision.md`; phased plan in
+`documentation/roadmap.md`.
 
 ## Layout
 
 ```
-IAIBrainAI/
-├── Program.cs            entry point; CLI args: <task> <poolSize> <epochs> <runs> <seed> <connections> <population> [seedCount]
-│                         task = name, seq:name (temporal), control:name (cartpole, doublependulum)
-├── GeneticTrainer.cs     population GA: fitness, elites, tournament selection, mutation
-└── Network/
-    ├── INeuron.cs        interface: Axon, ActivationFunction, PushValue, Reset
-    ├── Axon.cs           weighted outgoing connections (one weight per axon)
-    ├── NeuronPool.cs     neuron container; Activate/PushNeurons/Reset/MutateConnections
-    ├── ComputeNeuron.cs  processing unit (softplus negatives, linear positives)
-    ├── MemoryNeuron.cs   state unit (stores last input)
-    └── ProbeNeuron.cs    input (activation) / output (read) interface neurons
+├── documentation/        docs: README (index), vision (ultimate goal), roadmap, continual-learning-options, architecture, genetic-algorithm, cli-and-tasks, benchmarks
+├── FINDINGS.md           full tier-by-tier benchmark log
+├── TASKS.md              benchmark ladder definition (tiers 1-7)
+└── IAIBrainAI/
+    ├── Program.cs        entry point; CLI args: <task> <poolSize> <epochs> <runs> <seed> <connections> <population> [seedCount]
+    │                     task = name, seq:name (temporal), control:name (cartpole, doublependulum), curriculum:t1,t2,... (continual)
+    ├── GeneticTrainer.cs population GA: fitness, elites, tournament selection, mutation
+    └── Network/
+        ├── INeuron.cs        interface: Axon, ActivationFunction, PushValue, Reset
+        ├── Axon.cs           weighted outgoing connections (per-connection weights)
+        ├── Connection.cs     single weighted edge (target + own weight)
+        ├── BiasNeuron.cs     constant-1 source (evolvable bias)
+        ├── NeuronPool.cs     neuron container; Activate/PushNeurons/Reset/MutateConnections
+        ├── ComputeNeuron.cs  processing unit (softplus negatives, linear positives)
+        ├── MemoryNeuron.cs   state unit (stores last input)
+        └── ProbeNeuron.cs    input (activation) / output (read) interface neurons
 ```
 
 ## Build & run
@@ -47,6 +55,10 @@ final per-sample outputs are printed after training.
 - `PushNeurons()` is two-phase: push (buffer) then commit — exactly one hop per cycle.
 - No self-connections (from == to is skipped).
 - `DeepCopyPool` uses a reference-equality map; never positional indexing.
+- `Connection.Importance` is the continual-learning lock (ablation-measured on a
+  mastered task); `MutateConnections` scales that connection's deviation/removal by
+  `1/(1 + importanceLockLambda * Importance)` (lambda = 4). `DeepCopyPool` and `Save`
+  carry it (`conn <from> <to> <weight> <importance>`).
 - Elites = top 20% of a fitness-sorted generation; offspring via tournament selection (k=3).
 - Stagnation: 25 epochs without best-fitness improvement → mutation rate temporarily boosted.
 - Fixed seed (12311273) in Program.cs for reproducible runs.
