@@ -103,7 +103,7 @@ halfadder PASS pool 8–12. fulladder best 7/8, parity4 best 15/16 (pool 16, ep 
 pop 1500), mul2bit best 13/16, comparator best 12/16 (pool 20, ep 3000, pop 1000) —
 all near-misses that trend toward PASS with more compute, same as parity3 did.
 
-## Tier 7 — open-ended (implemented and tested)
+## Tier 7 — open-ended: CLOSED
 
 New harness mode: `control:<task>` with rollout scoring (`TrainControlLoop`/
 `TrainControl` — score negated into the minimization framework; shared `Evolve` step
@@ -112,7 +112,15 @@ extracted from Train/TrainSeq).
 | Task | Result |
 |---|---|
 | `control:cartpole` (classic cart-pole, 4→1, survival fitness) | **PASS 500/500 at pool 4, both seeds** — solved at minimal size |
-| `seq:copy` (NARX copy: 8-bit sequence + delimiter + recall, 17 cycles) | **PASS 5/8 seeds** at pool 14, ep 3000, pop 1000 (seeds 3007/4007/5007/8007 + earlier 1007@12, 2007@16); failures are 15–16/17 — one recall cycle off |
+| `control:doublependulum` (free double pendulum, torque at shoulder, 4→1) | **PASS 1000/1000 on 2/5 seeds** (pool 16–20, ep 2000–4000, pop 1000–2000); other seeds 234–610/1000 — solvable, compute/seed-dependent. NOTE: original physics params (tau=0.05, torque=10) capped survival at ~48 regardless of compute; tau=0.02 + torque=25 fixed it |
+| `seq:copy` (NARX copy: 8-bit sequence + delimiter + recall, 17 cycles) | **PASS 5/5 at heavy settings** (pool 16–20, ep 5000–6000, pop 1500–2000); at pool 14/ep 3000: 5/8, failures 15–16/17 — one recall cycle off |
+
+### Improvements made while closing tier 7
+- **Early stopping**: train loops take an `isSolved` callback and stop as soon as
+  the task is solved (verified: cart-pole prints `SOLVED at epoch 1`). Saves most of
+  the compute on easy tasks.
+- Double-pendulum simulator parameters tuned (see above) — task tuning, not
+  hardcoded behavior.
 
 ## Tier 5–6 notes
 

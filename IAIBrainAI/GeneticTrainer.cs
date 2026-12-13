@@ -34,7 +34,7 @@ namespace IAIBrainAI
             population.Add(initialPool);
         }
 
-        public void TrainLoop(List<List<float>> inputs, List<List<float>> outputs, int epochs)
+        public void TrainLoop(List<List<float>> inputs, List<List<float>> outputs, int epochs, Func<double, bool>? isSolved = null)
         {
 
             if (inputs.Count != outputs.Count)
@@ -45,6 +45,12 @@ namespace IAIBrainAI
                 double bestOfGeneration = Train(inputs, outputs);
                 Console.WriteLine($"Epoch [{i}]: best {bestOfGeneration:F4} avg {LastAverageFitness:F4}");
                 UpdateStagnation(bestOfGeneration);
+
+                if (isSolved != null && isSolved(bestOfGeneration))
+                {
+                    Console.WriteLine($"SOLVED at epoch {i} (best {bestOfGeneration:F4})");
+                    break;
+                }
             }
         }
 
@@ -81,7 +87,7 @@ namespace IAIBrainAI
             return trace;
         }
 
-        public void TrainSeqLoop(List<List<float>> stream, List<List<float>> expected, int epochs)
+        public void TrainSeqLoop(List<List<float>> stream, List<List<float>> expected, int epochs, Func<double, bool>? isSolved = null)
         {
             if (stream.Count != expected.Count)
                 throw new Exception("stream/expected cycle count mismatch!");
@@ -91,6 +97,12 @@ namespace IAIBrainAI
                 double bestOfGeneration = TrainSeq(stream, expected);
                 Console.WriteLine($"Epoch [{i}]: best {bestOfGeneration:F4} avg {LastAverageFitness:F4}");
                 UpdateStagnation(bestOfGeneration);
+
+                if (isSolved != null && isSolved(bestOfGeneration))
+                {
+                    Console.WriteLine($"SOLVED at epoch {i} (best {bestOfGeneration:F4})");
+                    break;
+                }
             }
         }
 
@@ -123,13 +135,20 @@ namespace IAIBrainAI
 
         // Control/rollout tasks: fitness is a score to MAXIMIZE (e.g. survival time),
         // so store it negated and minimize as usual.
-        public void TrainControlLoop(Func<NeuronPool, double> scoreFn, int epochs)
+        public void TrainControlLoop(Func<NeuronPool, double> scoreFn, int epochs, Func<double, bool>? isSolved = null)
         {
             for (int i = 0; i < epochs; i++)
             {
                 double bestOfGeneration = TrainControl(scoreFn);
                 Console.WriteLine($"Epoch [{i}]: best score {-bestOfGeneration:F1} avg {-LastAverageFitness:F1}");
                 UpdateStagnation(bestOfGeneration);
+
+                // fitness is the negated score, so solved means best <= -maxScore
+                if (isSolved != null && isSolved(bestOfGeneration))
+                {
+                    Console.WriteLine($"SOLVED at epoch {i} (best score {-bestOfGeneration:F1})");
+                    break;
+                }
             }
         }
 

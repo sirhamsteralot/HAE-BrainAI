@@ -65,5 +65,63 @@ namespace IAIBrainAI
 
             return cycle;
         }
+
+        public const int DoublePendulumMaxCycles = 1000;
+
+        // Free double pendulum, point masses m1=m2=l1=l2=1, g=9.8. Angles measured from
+        // the downward hanging position, so upright = PI. Torque u applied at the
+        // shoulder joint (joint 1). Score = cycles survived near upright.
+        // Network input: normalized [th1-pi, th2-pi, dth1, dth2]. Output: 1 channel,
+        // already tanh-bounded to [-1,1], scaled by torque magnitude.
+        public static double DoublePendulumScore(NeuronPool pool, int maxCycles = DoublePendulumMaxCycles)
+        {
+            const double g = 9.8;
+            const double tau = 0.02;
+            const double torqueMag = 25.0;
+            const double angleThreshold = 1.0; // rad from upright
+
+            double th1 = Math.PI + 0.05, th2 = Math.PI - 0.05;
+            double dth1 = 0.0, dth2 = 0.0;
+
+            pool.Reset();
+
+            int cycle = 0;
+            for (; cycle < maxCycles; cycle++)
+            {
+                var input = new List<float>
+                {
+                    (float)Math.Clamp((th1 - Math.PI) / angleThreshold, -1, 1),
+                    (float)Math.Clamp((th2 - Math.PI) / angleThreshold, -1, 1),
+                    (float)Math.Clamp(dth1 / 4.0, -1, 1),
+                    (float)Math.Clamp(dth2 / 4.0, -1, 1),
+                };
+
+                pool.Activate(input);
+                pool.PushNeurons();
+
+                double u = Math.Clamp(pool.OutputSnapshot()[0], -1.0, 1.0) * torqueMag;
+
+                double d = th1 - th2;
+                double cosD = Math.Cos(d);
+                double sinD = Math.Sin(d);
+
+                // A [ddth1; ddth2] = b
+                double det = 2.0 - cosD * cosD;
+                double b1 = u - sinD * dth2 * dth2 - 2.0 * g * Math.Sin(th1);
+                double b2 = sinD * dth1 * dth1 - g * Math.Sin(th2);
+                double ddth1 = (b1 - cosD * b2) / det;
+                double ddth2 = (2.0 * b2 - cosD * b1) / det;
+
+                th1 += tau * dth1;
+                dth1 += tau * ddth1;
+                th2 += tau * dth2;
+                dth2 += tau * ddth2;
+
+                if (Math.Abs(th1 - Math.PI) > angleThreshold || Math.Abs(th2 - Math.PI) > angleThreshold)
+                    break;
+            }
+
+            return cycle;
+        }
     }
 }

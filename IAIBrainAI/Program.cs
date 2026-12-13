@@ -37,7 +37,9 @@ namespace IAIBrainAI
                 neuronPool.AddProbes(task.OutputCount, task.InputCount);
                 neuronPool.RandomConnectionStep(random, connections);
 
-                genTrain.TrainSeqLoop(task.Stream, task.Expected, epochs);
+                // all outputs correct => fitness = -0.25 per output (+ tiny squared error)
+                double solvedFitness = -0.25 * task.Cycles * task.OutputCount + 0.001;
+                genTrain.TrainSeqLoop(task.Stream, task.Expected, epochs, f => f <= solvedFitness);
 
                 var trace = genTrain.RunSequence(genTrain.population[0], task.Stream);
 
@@ -62,6 +64,7 @@ namespace IAIBrainAI
                 Func<NeuronPool, double> scoreFn = bareName switch
                 {
                     "cartpole" => pool => ControlTasks.CartPoleScore(pool),
+                    "doublependulum" => pool => ControlTasks.DoublePendulumScore(pool),
                     _ => throw new Exception($"unknown control task '{bareName}'"),
                 };
 
@@ -69,11 +72,14 @@ namespace IAIBrainAI
                 neuronPool.AddProbes(outputCount, inputCount);
                 neuronPool.RandomConnectionStep(random, connections);
 
-                genTrain.TrainControlLoop(scoreFn, epochs);
+                int maxCycles = bareName == "doublependulum"
+                    ? ControlTasks.DoublePendulumMaxCycles
+                    : ControlTasks.CartPoleMaxCycles;
+                genTrain.TrainControlLoop(scoreFn, epochs, f => f <= -maxCycles);
 
-                double survival = ControlTasks.CartPoleScore(genTrain.population[0]);
-                Console.WriteLine($"RESULT: survival {survival:F0}/{ControlTasks.CartPoleMaxCycles} bestEver {-genTrain.BestFitnessEver:F0} " +
-                    (survival >= ControlTasks.CartPoleMaxCycles ? "PASS" : "FAIL"));
+                double survival = scoreFn(genTrain.population[0]);
+                Console.WriteLine($"RESULT: survival {survival:F0}/{maxCycles} bestEver {-genTrain.BestFitnessEver:F0} " +
+                    (survival >= maxCycles ? "PASS" : "FAIL"));
             }
             else
             {
@@ -81,7 +87,8 @@ namespace IAIBrainAI
                 neuronPool.AddProbes(task.OutputCount, task.InputCount);
                 neuronPool.RandomConnectionStep(random, connections);
 
-                genTrain.TrainLoop(task.Inputs, task.Outputs, epochs);
+                double solvedFitness = -0.25 * task.Inputs.Count * task.OutputCount + 0.001;
+                genTrain.TrainLoop(task.Inputs, task.Outputs, epochs, f => f <= solvedFitness);
 
                 int pass = 0;
                 for (int i = 0; i < task.Inputs.Count; i++)
