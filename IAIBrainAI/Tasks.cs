@@ -70,6 +70,11 @@ namespace IAIBrainAI
             UpDownCounter(),
             SRlatch(),
             CopyTask(),
+            // longer variants (24-25 cycles) for harder curricula
+            DelayLong(4, "delay4", 24),
+            Detect1010(),
+            CountMod8(),
+            CopyTask(12, "copy12"),
         };
 
         // ---------- Tier 3: memory / temporal tasks ----------
@@ -142,6 +147,51 @@ namespace IAIBrainAI
             return t;
         }
 
+        // ---------- Longer variants (24-25 cycles) ----------
+
+        private static readonly int[] LongBits = { 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 1 };
+
+        private static SeqTaskDef DelayLong(int delay, string name, int cycles)
+        {
+            var t = new SeqTaskDef { Name = name };
+            for (int i = 0; i < cycles; i++)
+            {
+                t.Stream.Add(new List<float> { LongBits[i] });
+                int d = i - delay >= 0 ? LongBits[i - delay] : 0;
+                t.Expected.Add(new List<float> { d });
+            }
+            return t;
+        }
+
+        // 24 cycles, output 1 when the stream ends in pattern 1,0,1,0
+        private static SeqTaskDef Detect1010()
+        {
+            var t = new SeqTaskDef { Name = "detect1010" };
+            for (int i = 0; i < LongBits.Length; i++)
+            {
+                t.Stream.Add(new List<float> { LongBits[i] });
+                bool hit = i >= 3 && LongBits[i - 3] == 1 && LongBits[i - 2] == 0 && LongBits[i - 1] == 1 && LongBits[i] == 0;
+                t.Expected.Add(new List<float> { hit ? 1 : 0 });
+            }
+            return t;
+        }
+
+        // 24 cycles, count rising edges mod 8, outputs 3 bits (little-endian)
+        private static SeqTaskDef CountMod8()
+        {
+            var t = new SeqTaskDef { Name = "countmod8" };
+            int count = 0;
+            int prev = 0;
+            foreach (var b in LongBits)
+            {
+                t.Stream.Add(new List<float> { b });
+                if (prev == 0 && b == 1) count = (count + 1) % 8;
+                prev = b;
+                t.Expected.Add(new List<float> { (count >> 2) & 1, (count >> 1) & 1, count & 1 });
+            }
+            return t;
+        }
+
         // ---------- Tier 4: sequential machines ----------
         // Up/down counter: inputs [clock, direction]; on clock=1 the 2-bit state
         // increments (dir=1) or decrements (dir=0) mod 4.
@@ -164,27 +214,27 @@ namespace IAIBrainAI
 
         // ---------- Tier 7: open-ended ----------
 
-        // NARX copy task: 2 input channels [data, delimiter]. Feed an 8-bit sequence
-        // (delimiter=0), then one delimiter cycle (delimiter=1), then 8 recall cycles
+        // NARX copy task: 2 input channels [data, delimiter]. Feed an n-bit sequence
+        // (delimiter=0), then one delimiter cycle (delimiter=1), then n recall cycles
         // (all-zero input) during which the network must reproduce the sequence.
-        private static SeqTaskDef CopyTask()
+        private static SeqTaskDef CopyTask(int n = 8, string name = "copy")
         {
-            var t = new SeqTaskDef { Name = "copy" };
-            int[] bits = { 1, 0, 1, 1, 0, 0, 1, 0 };
+            var t = new SeqTaskDef { Name = name };
+            int[] bits = { 1, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1 };
 
-            foreach (var b in bits)
+            for (int i = 0; i < n; i++)
             {
-                t.Stream.Add(new List<float> { b, 0 });
+                t.Stream.Add(new List<float> { bits[i % bits.Length], 0 });
                 t.Expected.Add(new List<float> { 0 });
             }
 
             t.Stream.Add(new List<float> { 0, 1 });
             t.Expected.Add(new List<float> { 0 });
 
-            foreach (var b in bits)
+            for (int i = 0; i < n; i++)
             {
                 t.Stream.Add(new List<float> { 0, 0 });
-                t.Expected.Add(new List<float> { b });
+                t.Expected.Add(new List<float> { bits[i % bits.Length] });
             }
 
             return t;
