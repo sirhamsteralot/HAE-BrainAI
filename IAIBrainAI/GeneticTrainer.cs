@@ -17,6 +17,9 @@ namespace IAIBrainAI
         public float deleteChance = 0.5f;
         public float weightMutationMultiplier = 1f;
         public int runsToProcess = 5;
+        /// <summary>Per-mutation probability of growing a new neuron (NEAT-style
+        /// split); 0 = fixed pool size.</summary>
+        public float addNeuronChance = 0f;
 
         public double LastAverageFitness { get; private set; }
         public double BestFitnessEver { get; private set; } = double.MaxValue;
@@ -331,7 +334,7 @@ namespace IAIBrainAI
                 var rng = new Random(seed * 31 + i);
                 NeuronPool parent = TournamentSelect(sourceGeneration, eliteCount, 3, rng);
                 NeuronPool newPool = DeepCopyPool(parent);
-                newPool.MutateConnections(rng, mutationsToMake, weightMutationMultiplier, deleteChance);
+                newPool.MutateConnections(rng, mutationsToMake, weightMutationMultiplier, deleteChance, addNeuronChance);
                 offspring[i] = newPool;
             });
 
@@ -358,6 +361,8 @@ namespace IAIBrainAI
         public NeuronPool DeepCopyPool(NeuronPool currentPool)
         {
             NeuronPool newPool = new NeuronPool();
+            newPool.maxPoolSize = currentPool.maxPoolSize;
+            newPool.importanceLockLambda = currentPool.importanceLockLambda;
             newPool.MutationCounter = currentPool.MutationCounter;
             newPool.addedConnectionCounter = currentPool.addedConnectionCounter;
             newPool.removedConnectionCounter = currentPool.removedConnectionCounter;

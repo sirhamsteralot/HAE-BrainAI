@@ -1,3 +1,4 @@
+using System.Globalization;
 using IAIBrainAI.Network;
 
 namespace IAIBrainAI
@@ -7,7 +8,7 @@ namespace IAIBrainAI
         static void Main(string[] args)
         {
 
-            // usage: <task|seq:task|control:task|curriculum:t1,t2,...> <poolSize> <epochs> <runs> <seed> <connections> <population> [seedCount]
+            // usage: <task|seq:task|control:task|curriculum:t1,t2,...> <poolSize> <epochs> <runs> <seed> <connections> <population> [seedCount] [addNeuronChance]
             string taskName = args.Length > 0 ? args[0] : "xor";
             int poolSize = args.Length > 1 ? int.Parse(args[1]) : 10;
             int epochs = args.Length > 2 ? int.Parse(args[2]) : 100;
@@ -16,6 +17,7 @@ namespace IAIBrainAI
             int connections = args.Length > 5 ? int.Parse(args[5]) : 25;
             int population = args.Length > 6 ? int.Parse(args[6]) : 250;
             int seedCount = args.Length > 7 ? int.Parse(args[7]) : 1;
+            float addNeuronChance = args.Length > 8 ? float.Parse(args[8], CultureInfo.InvariantCulture) : 0f;
 
             int passCount = 0;
 
@@ -23,7 +25,7 @@ namespace IAIBrainAI
             {
                 int runSeed = seed + s;
                 Console.WriteLine($"===== RUN seed={runSeed} ({s + 1}/{seedCount}) =====");
-                if (RunOnce(taskName, poolSize, epochs, runs, runSeed, connections, population, out bool pass))
+                if (RunOnce(taskName, poolSize, epochs, runs, runSeed, connections, population, addNeuronChance, out bool pass))
                     passCount++;
             }
 
@@ -33,7 +35,7 @@ namespace IAIBrainAI
         }
 
         // returns true if the task passed; also writes the winning network on PASS
-        static bool RunOnce(string taskName, int poolSize, int epochs, int runs, int seed, int connections, int population, out bool pass)
+        static bool RunOnce(string taskName, int poolSize, int epochs, int runs, int seed, int connections, int population, float addNeuronChance, out bool pass)
         {
             bool sequential = taskName.StartsWith("seq:");
             bool control = taskName.StartsWith("control:");
@@ -46,16 +48,18 @@ namespace IAIBrainAI
 
             var neuronPool = new NeuronPool();
             neuronPool.InitializeTopology(poolSize);
+            neuronPool.maxPoolSize = poolSize * 3;
 
             GeneticTrainer genTrain = new GeneticTrainer(neuronPool, seed);
             genTrain.runsToProcess = runs;
             genTrain.maxPopulationSize = population;
+            genTrain.addNeuronChance = addNeuronChance;
 
             pass = false;
 
             if (curriculum)
             {
-                pass = RunCurriculum(bareName.Split(','), poolSize, epochs, runs, seed, connections, population);
+                pass = RunCurriculum(bareName.Split(','), poolSize, epochs, runs, seed, connections, population, addNeuronChance);
                 return pass;
             }
 
@@ -179,7 +183,7 @@ namespace IAIBrainAI
         // After each task is mastered, its connections are importance-locked (option A)
         // and the task is replayed in the fitness while later tasks train (option D).
         // At the end every task is re-evaluated on the final network = forgetting metric.
-        static bool RunCurriculum(string[] names, int poolSize, int epochs, int runs, int seed, int connections, int population)
+        static bool RunCurriculum(string[] names, int poolSize, int epochs, int runs, int seed, int connections, int population, float addNeuronChance)
         {
             var tasks = names.Select(n => Tasks.GetSeq(n.Trim())).ToList();
 
@@ -195,10 +199,12 @@ namespace IAIBrainAI
 
             var neuronPool = new NeuronPool();
             neuronPool.InitializeTopology(poolSize);
+            neuronPool.maxPoolSize = poolSize * 3;
 
             GeneticTrainer genTrain = new GeneticTrainer(neuronPool, seed);
             genTrain.runsToProcess = runs;
             genTrain.maxPopulationSize = population;
+            genTrain.addNeuronChance = addNeuronChance;
 
             neuronPool.AddProbes(tasks[0].OutputCount, tasks[0].InputCount);
             neuronPool.RandomConnectionStep(random, connections);
@@ -271,8 +277,8 @@ namespace IAIBrainAI
             }
 
             Console.WriteLine(allPass
-                ? $"CURRICULUM RESULT: PASS ({totalOk}/{totalCycles} cycles across {tasks.Count} tasks) bestFitness={genTrain.BestFitnessEver:F4}"
-                : $"CURRICULUM RESULT: FAIL ({totalOk}/{totalCycles} cycles across {tasks.Count} tasks) bestFitness={genTrain.BestFitnessEver:F4}");
+                ? $"CURRICULUM RESULT: PASS ({totalOk}/{totalCycles} cycles across {tasks.Count} tasks, final pool {genTrain.population[0].NeuronSet.Count} neurons) bestFitness={genTrain.BestFitnessEver:F4}"
+                : $"CURRICULUM RESULT: FAIL ({totalOk}/{totalCycles} cycles across {tasks.Count} tasks, final pool {genTrain.population[0].NeuronSet.Count} neurons) bestFitness={genTrain.BestFitnessEver:F4}");
 
             if (allPass)
             {

@@ -23,6 +23,10 @@ namespace IAIBrainAI.Network
         /// connection is scaled by 1/(1 + lambda * Importance).</summary>
         public float importanceLockLambda = 4f;
 
+        /// <summary>Hard cap on dynamic growth (AddNeuronBySplitting); the pool never
+        /// exceeds this many neurons total (bias + pool + probes + grown).</summary>
+        public int maxPoolSize = 1000;
+
         public bool DynamicallyAddProbes { get; set; }
 
         public List<INeuron> NeuronSet = new();
@@ -100,18 +104,68 @@ namespace IAIBrainAI.Network
         }
 
         /// <summary>
+        /// Dynamic growth (NEAT-style add-node): split one existing connection by
+        /// inserting a fresh compute neuron between from and to (from→new weight 1,
+        /// new→to keeps the old weight, direct connection removed). The new neuron and
+        /// its connections start unlocked (Importance 0). Locked connections
+        /// (Importance &gt; 0) are never split — growth must not bypass the lock.
+        /// </summary>
+        public void AddNeuronBySplitting(Random random)
+        {
+            if (NeuronSet.Count >= maxPoolSize)
+                return;
+
+            var candidates = new List<(int from, int to, Axon axon, Connection conn)>();
+
+            for (int i = 0; i < NeuronSet.Count; i++)
+            {
+                foreach (var kv in NeuronSet[i].Axon.ConnectedTo)
+                {
+                    if (kv.Value.Importance > 0f)
+                        continue;
+                    candidates.Add((i, kv.Key, NeuronSet[i].Axon, kv.Value));
+                }
+            }
+
+            if (candidates.Count == 0)
+                return;
+
+            var (from, to, axon, conn) = candidates[random.Next(candidates.Count)];
+
+            // box the struct neuron exactly once via the interface: DeepCopyPool's
+            // reference-equality map requires list and connection targets to be
+            // the same object
+            INeuron neuron = new ComputeNeuron();
+            int newIndex = NeuronSet.Count;
+            NeuronSet.Add(neuron);
+
+            float oldWeight = conn.Weight;
+            axon.ConnectedTo.Remove(to);
+            axon.ConnectTo(newIndex, neuron, 1f);
+            neuron.Axon.ConnectTo(to, conn.Target, oldWeight);
+            addedConnectionCounter += 2;
+        }
+
+        /// <summary>
         ///
         /// </summary>
         /// <param name="random"></param>
         /// <param name="connectionsToMutate"> amount of connections to mutate </param>
         /// <param name="mutationDeviationMultiplier"> multiplier to the weight addition</param>
         /// <param name="mutateConnectedChance"> value between 0 and 1</param>
-        public void MutateConnections(Random random, int connectionsToMutate, float mutationDeviationMultiplier, float mutateConnectedChance)
+        /// <param name="addNeuronChance"> per-mutation probability of growing a new neuron (0 = off)</param>
+        public void MutateConnections(Random random, int connectionsToMutate, float mutationDeviationMultiplier, float mutateConnectedChance, float addNeuronChance = 0f)
         {
 
             for (int i = 0; i < connectionsToMutate; i++)
             {
                 MutationCounter++;
+
+                if (addNeuronChance > 0f && random.NextSingle() < addNeuronChance)
+                {
+                    AddNeuronBySplitting(random);
+                    continue;
+                }
 
                 int connectFromIndex = random.Next(NeuronSet.Count);
                 var axon = NeuronSet[connectFromIndex].Axon;
