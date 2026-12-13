@@ -21,6 +21,12 @@ namespace IAIBrainAI
         /// split); 0 = fixed pool size.</summary>
         public float addNeuronChance = 0f;
 
+        /// <summary>Stochastic replay: fraction of mastered replay tasks re-scored
+        /// per generation (1.0 = all, the default). The most recent mastered task is
+        /// always included.</summary>
+        public float replaySampleFraction = 1.0f;
+        private int replayGeneration = 0;
+
         public double LastAverageFitness { get; private set; }
         public double BestFitnessEver { get; private set; } = double.MaxValue;
 
@@ -137,6 +143,18 @@ namespace IAIBrainAI
         public double TrainSeq(List<List<float>> stream, List<List<float>> expected,
             List<SeqTaskDef>? replayTasks = null, double replayWeight = 1.0)
         {
+            // stochastic replay: sample which mastered tasks to re-score this
+            // generation (deterministic per seed+generation); always keep the most
+            // recent mastered task so it never starves
+            List<SeqTaskDef>? sampled = replayTasks;
+            if (replayTasks != null && replayTasks.Count > 0 && replaySampleFraction < 1.0f)
+            {
+                var rng = new Random(seed * 7919 + replayGeneration++);
+                sampled = replayTasks.Where(_ => rng.NextSingle() < replaySampleFraction).ToList();
+                if (sampled.Count == 0)
+                    sampled.Add(replayTasks[replayTasks.Count - 1]);
+            }
+
             int count = population.Count;
             var fitnesses = new double[count];
 
@@ -144,9 +162,9 @@ namespace IAIBrainAI
             {
                 double fitness = SeqFitnessOf(population[k], stream, expected);
 
-                if (replayTasks != null)
+                if (sampled != null)
                 {
-                    foreach (var rt in replayTasks)
+                    foreach (var rt in sampled)
                         fitness += replayWeight * SeqFitnessOf(population[k], rt.Stream, rt.Expected);
                 }
 
