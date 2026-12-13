@@ -19,6 +19,10 @@ namespace IAIBrainAI.Network
         public int MutationCounter = 0;
         public int GenerationCounter = 0;
 
+        /// <summary>Strength of the importance lock: mutation deviation/removal on a
+        /// connection is scaled by 1/(1 + lambda * Importance).</summary>
+        public float importanceLockLambda = 4f;
+
         public bool DynamicallyAddProbes { get; set; }
 
         public List<INeuron> NeuronSet = new();
@@ -119,11 +123,15 @@ namespace IAIBrainAI.Network
 
                 if (axon.ConnectedTo.TryGetValue(connectToIndex, out var conn))
                 {
+                    // importance-locked connections resist change: the gate scales both
+                    // the weight deviation and the removal chance down toward zero
+                    float gate = 1f / (1f + importanceLockLambda * conn.Importance);
+
                     conn.Weight = Math.Clamp(
-                        conn.Weight + mutationDeviationMultiplier * ((random.NextSingle() * 2) - 1f),
+                        conn.Weight + mutationDeviationMultiplier * gate * ((random.NextSingle() * 2) - 1f),
                         MinWeight, MaxWeight);
 
-                    if (random.NextSingle() < mutateConnectedChance)
+                    if (random.NextSingle() < mutateConnectedChance * gate)
                     {
                         axon.ConnectedTo.Remove(connectToIndex);
                         removedConnectionCounter++;
@@ -209,7 +217,7 @@ namespace IAIBrainAI.Network
         /// <summary>
         /// Saves topology and weights as text: one line per neuron
         /// ("neuron &lt;index&gt; &lt;type&gt;"), one per connection
-        /// ("conn &lt;from&gt; &lt;to&gt; &lt;weight&gt;").
+        /// ("conn &lt;from&gt; &lt;to&gt; &lt;weight&gt; &lt;importance&gt;").
         /// </summary>
         public void Save(string path)
         {
@@ -231,7 +239,7 @@ namespace IAIBrainAI.Network
             for (int i = 0; i < NeuronSet.Count; i++)
             {
                 foreach (var kv in NeuronSet[i].Axon.ConnectedTo)
-                    lines.Add($"conn {i} {kv.Key} {kv.Value.Weight:F6}");
+                    lines.Add($"conn {i} {kv.Key} {kv.Value.Weight:F6} {kv.Value.Importance:F6}");
             }
 
             File.WriteAllLines(path, lines);
